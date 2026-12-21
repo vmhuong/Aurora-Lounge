@@ -1,0 +1,110 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Plus, Star } from "lucide-react";
+import type { MerchProduct } from "@/lib/types";
+import { formatVND } from "@/lib/format";
+import { useApp } from "./AppProvider";
+
+const CATS = [
+  { key: "all", label: "Tất cả" },
+  { key: "coffee", label: "Cà phê" },
+  { key: "cup", label: "Ly & Bình" },
+  { key: "apparel", label: "Phụ kiện" },
+] as const;
+
+export function ShopCatalog({ products }: { products: MerchProduct[] }) {
+  const [cat, setCat] = useState<(typeof CATS)[number]["key"]>("all");
+  const { addToCart } = useApp();
+
+  const list =
+    cat === "all" ? products : products.filter((p) => p.cat === cat);
+
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+        <div>
+          <p className="text-[11px] font-mono uppercase tracking-widest text-terra">
+            Login Required · VietQR Only · ≤ 20% Points
+          </p>
+          <h1 className="font-grotesk font-semibold text-4xl md:text-6xl tracking-tight mt-1">
+            Objects <span className="font-serif italic font-normal text-terra">store</span>
+          </h1>
+        </div>
+        <div className="flex flex-wrap gap-1.5 bg-forest/5 p-1 rounded-full">
+          {CATS.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => setCat(c.key)}
+              className={`h-9 px-4 rounded-full text-xs font-semibold cursor-pointer transition ${
+                cat === c.key ? "bg-forest text-stonebg" : "text-forest/70 hover:text-forest"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {list.length === 0 ? (
+        <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-14 text-center text-sm text-forest/60">
+          Chưa có sản phẩm nào trong Firestore (<code>merch_products</code>). Hãy thêm sản phẩm từ{" "}
+          <strong>admin.html → Web 2 (Online) → Merchandise</strong>.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
+          {list.map((p) => (
+            <article
+              key={p.id}
+              className="bg-white/80 rounded-[1.5rem] p-2.5 border border-forest/10 card-lift group"
+            >
+              <Link
+                href={`/mer/${p.slug}`}
+                className="relative aspect-[4/3] rounded-[1.1rem] overflow-hidden bg-stonebg block"
+              >
+                {p.img && (
+                  <img
+                    src={p.img}
+                    alt={p.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  />
+                )}
+                <span className="absolute top-2.5 left-2.5 glass-dark text-stonebg text-[10px] font-mono px-2.5 py-0.5 rounded-full">
+                  {p.num}
+                </span>
+              </Link>
+              <div className="px-1.5 pt-3 pb-1 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <Link
+                    href={`/mer/${p.slug}`}
+                    className="font-grotesk font-semibold text-sm hover:text-terra truncate block"
+                  >
+                    {p.name}
+                  </Link>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-xs text-terra font-semibold">
+                      {formatVND(p.price)}
+                    </span>
+                    <span className="text-[11px] text-forest/55 inline-flex items-center gap-0.5">
+                      <Star className="w-3 h-3 fill-ochre text-ochre" /> {p.rating}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addToCart(p)}
+                  aria-label={`Thêm ${p.name}`}
+                  className="w-8 h-8 rounded-full bg-forest text-stonebg flex items-center justify-center cursor-pointer hover:bg-terra transition shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

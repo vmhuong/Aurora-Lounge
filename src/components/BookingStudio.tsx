@@ -1,0 +1,472 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  where,
+} from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { ZONES } from "@/lib/catalog";
+import type { TableSpot, ZoneKey } from "@/lib/types";
+import { useApp } from "./AppProvider";
+
+interface LiveBookingSlot {
+  tableId: string;
+  time: string;
+  status: string;
+}
+
+export function BookingStudio({
+  initialZone = "A",
+  initialSpotId = "",
+}: {
+  initialZone?: ZoneKey;
+  initialSpotId?: string;
+}) {
+  const { showToast } = useApp();
+  const [zoneKey, setZoneKey] = useState<ZoneKey>(initialZone);
+  const [selected, setSelected] = useState<TableSpot | null>(() => {
+    if (!initialSpotId) return null;
+    return ZONES[initialZone].spots.find((s) => s.id === initialSpotId) || null;
+  });
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [time, setTime] = useState("19:00");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [guests, setGuests] = useState(2);
+  const [occasions, setOccasions] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const [honeypot, setHoneypot] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [liveSlots, setLiveSlots] = useState<LiveBookingSlot[]>([]);
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+
+  // Load Cloudflare Turnstile widget when site key is configured
+  useEffect(() => {
+    if (!turnstileSiteKey) return;
+    const containerId = "aurora-turnstile-widget";
+    const renderWidget = () => {
+      const w = window as unknown as {
+        turnstile?: {
+          render: (
+            el: string,
+            opts: { sitekey: string; callback: (token: string) => void; "expired-callback": () => void }
+          ) => void;
+        };
+      };
+      if (w.turnstile && document.getElementById(containerId)) {
+        const el = document.getElementById(containerId);
+        if (el) el.innerHTML = "";
+        w.turnstile.render(`#${containerId}`, {
+          sitekey: turnstileSiteKey,
+          callback: (token: string) => setTurnstileToken(token),
+          "expired-callback": () => setTurnstileToken(""),
+        });
+      }
+    };
+    if (!document.getElementById("cf-turnstile-script")) {
+      const script = document.createElement("script");
+      script.id = "cf-turnstile-script";
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.onload = renderWidget;
+      document.head.appendChild(script);
+    } else {
+      renderWidget();
+    }
+  }, [turnstileSiteKey]);
+  const [result, setResult] = useState<{
+    code: string;
+    table: string;
+    time: string;
+    occ: string;
+  } | null>(null);
+
+  // Realtime subscribe to Firestore bookings for the chosen date
+  useEffect(() => {
+    if (!db || !date) return;
+    const q = query(collection(db, "bookings"), where("booking_date", "==", date));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const active: LiveBookingSlot[] = [];
+        snap.docs.forEach((docSnap) => {
+          const d = docSnap.data();
+          const status = String(d.status || "");
+          if (
+            status === "pending_confirm" ||
+            status === "reserved" ||
+            status === "checked_in"
+          ) {
+            const tableId = String(d.table_id || "").trim().toUpperCase();
+            const bTime = String(d.booking_time || d.reserved_time || "").slice(0, 5);
+            if (tableId && bTime.includes(":")) {
+              active.push({ tableId, time: bTime, status });
+            }
+          }
+        });
+        setLiveSlots(active);
+      },
+      (err) => console.warn("bookings onSnapshot error:", err)
+    );
+    return () => unsub();
+  }, [date]);
+
+  const zone = ZONES[zoneKey];
+  const [h, m] = time.split(":").map(Number);
+  const reqMins = (h || 0) * 60 + (m || 0);
+
+  const getSpotStatus = (spotId: string): "available" | "reserved" | "pending_confirm" => {
+    const cleanId = spotId.toUpperCase();
+    for (const slot of liveSlots) {
+      if (slot.tableId !== cleanId) continue;
+      const [rh, rm] = slot.time.split(":").map(Number);
+      if (Math.abs(reqMins - ((rh || 0) * 60 + (rm || 0))) < 180) {
+        return slot.status === "pending_confirm" ? "pending_confirm" : "reserved";
+      }
+    }
+    return "available";
+  };
+
+  const toggleOccasion = (val: string) => {
+    setOccasions((prev) =>
+      prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (honeypot) return;
+    if (selected && getSpotStatus(selected.id) !== "available") {
+      showToast(`Bàn ${selected.id} đang có lịch khác trong vòng 3 tiếng!`);
+      return;
+    }
+
+    const cleanPhone = phone.trim().replace(/\s+/g, "");
+    if (cleanPhone.length < 9) {
+      showToast("Vui lòng nhập số điện thoại hợp lệ.");
+      return;
+    }
+
+    // Anti-spam Layer 2: 3-minute cooldown per device
+    try {
+      const lastTs = Number(localStorage.getItem("aurora_last_booking_ts") || "0");
+      if (lastTs > 0 && Date.now() - lastTs < 3 * 60 * 1000) {
+        const remainSec = Math.ceil((3 * 60 * 1000 - (Date.now() - lastTs)) / 1000);
+        showToast(`Bạn vừa gửi đặt bàn. Vui lòng đợi ${remainSec} giây rồi thử lại.`);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // Anti-spam Layer 5: Require Turnstile token when key is configured
+    if (turnstileSiteKey && !turnstileToken) {
+      showToast("Vui lòng hoàn thành xác minh chống spam trước khi gửi.");
+      return;
+    }
+
+    setSubmitting(true);
+    const code = `BK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const tableLabel = selected ? `Bàn ${selected.id}` : "Nhờ quán xếp bàn";
+
+    if (!db) {
+      showToast("Chưa kết nối Firestore.");
+      setSubmitting(false);
+      return;
+    }
+
+    try {
+      // Anti-spam Layer 4: blocked_phones check (gracefully skipped if rule restricts public read)
+      try {
+        const blockedSnap = await getDoc(doc(db, "blocked_phones", cleanPhone));
+        if (blockedSnap.exists()) {
+          showToast("Số điện thoại này tạm thời bị hạn chế đặt bàn online. Vui lòng gọi hotline.");
+          setSubmitting(false);
+          return;
+        }
+      } catch {
+        // rule may restrict public read on blocked_phones
+      }
+
+      // Anti-spam Layer 3: max 2 pending_confirm bookings per phone
+      const pendingSnap = await getDocs(
+        query(
+          collection(db, "bookings"),
+          where("customer_phone", "==", cleanPhone),
+          where("status", "==", "pending_confirm")
+        )
+      );
+      if (pendingSnap.size >= 2) {
+        showToast("SĐT này đang có 2 yêu cầu chờ xác nhận. Vui lòng đợi quán gọi lại hoặc liên hệ hotline.");
+        setSubmitting(false);
+        return;
+      }
+
+      await addDoc(collection(db, "bookings"), {
+        booking_code: code,
+        source: "web2",
+        table_id: selected ? selected.id : "",
+        zone: zoneKey,
+        customer_name: name.trim(),
+        customer_phone: cleanPhone,
+        guests: Number(guests) || 2,
+        booking_date: date,
+        booking_time: time,
+        reserved_at: `${date} ${time}`,
+        occasions,
+        note: note.trim(),
+        status: "pending_confirm",
+        created_at: serverTimestamp(),
+      });
+      try {
+        localStorage.setItem("aurora_last_booking_ts", String(Date.now()));
+      } catch {
+        // ignore storage errors
+      }
+      setResult({ code, table: tableLabel, time: `${date} ${time}`, occ: occasions.join(", ") });
+      showToast(`Đã gửi yêu cầu đặt bàn ${code}!`);
+      setSelected(null);
+      setTurnstileToken("");
+    } catch (err) {
+      console.error("Booking error:", err);
+      showToast("Không thể gửi đặt bàn. Vui lòng thử lại.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="grid lg:grid-cols-12 gap-8 items-start">
+      <div className="lg:col-span-8 space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-widest text-terra">
+              Reservation Studio · Realtime Firestore · Gap ≥ 3H
+            </p>
+            <h1 className="font-grotesk font-semibold text-4xl md:text-5xl tracking-tight mt-1">
+              Chọn vị trí của bạn
+            </h1>
+          </div>
+          <div className="flex gap-1.5 bg-forest/5 p-1 rounded-full">
+            {(["A", "B", "C"] as ZoneKey[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setZoneKey(k);
+                  setSelected(null);
+                }}
+                className={`h-9 px-4 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  zoneKey === k ? "bg-forest text-stonebg" : "text-forest/70 hover:text-forest"
+                }`}
+              >
+                {ZONES[k].tabLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative aspect-[4/3] rounded-[2rem] overflow-hidden bg-[#222423] shadow-xl">
+          <img src={zone.img} alt={zone.name} className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/5 pointer-events-none" />
+          <div className="absolute inset-0">
+            {zone.spots.map((sp) => {
+              const st = getSpotStatus(sp.id);
+              const isSel = selected?.id === sp.id;
+              const disabled = st !== "available";
+              const cls = isSel
+                ? "bg-terra text-white border-white hotspot-active"
+                : st === "pending_confirm"
+                ? "bg-amber-500 text-white border-white cursor-not-allowed"
+                : st === "reserved"
+                ? "bg-forest/85 text-stonebg/65 border-stonebg/40 cursor-not-allowed"
+                : "bg-emerald-600 text-white border-white cursor-pointer";
+              const titleText =
+                st === "pending_confirm"
+                  ? `${sp.id} · Chờ xác nhận (< 3h)`
+                  : st === "reserved"
+                  ? `${sp.id} · Đã đặt (< 3h)`
+                  : `${sp.id} · ${sp.cap} · ${sp.note}`;
+              return (
+                <button
+                  key={sp.id}
+                  type="button"
+                  disabled={disabled}
+                  title={titleText}
+                  onClick={() => setSelected(sp)}
+                  style={{ left: `${sp.x}%`, top: `${sp.y}%` }}
+                  className={`hotspot h-8 min-w-[36px] px-2.5 rounded-full border-2 text-[11px] font-grotesk font-bold shadow-lg ${cls}`}
+                >
+                  {sp.id}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-forest/70 font-medium">
+          <div className="flex flex-wrap items-center gap-5">
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-emerald-600" /> Trống
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-amber-500" /> Chờ XN (&lt; 3h)
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-forest/85" /> Đã đặt (&lt; 3h)
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-terra" /> Đang chọn
+            </span>
+          </div>
+          <span>Đồng bộ realtime từ hệ thống đặt bàn quán</span>
+        </div>
+      </div>
+
+      <div className="lg:col-span-4 bg-white/85 backdrop-blur rounded-[2rem] p-6 md:p-7 border border-forest/10 shadow-lg space-y-4">
+        <div className="pb-4 border-b border-forest/10">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-terra">
+            Bàn đang chọn
+          </div>
+          <div className="font-grotesk font-bold text-2xl mt-0.5">
+            {selected ? `Bàn ${selected.id}` : "Chưa chọn bàn"}
+          </div>
+          <div className="text-xs text-forest/65 mt-0.5">
+            {selected
+              ? `${zone.name} · ${selected.cap} · ${selected.note}`
+              : "Bấm chấm xanh trên ảnh hoặc nhờ quán xếp bàn."}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="font-semibold block mb-1">Ngày</label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setSelected(null);
+              }}
+              className="w-full h-10 px-3 rounded-xl bg-stonebg border border-forest/15"
+            />
+          </div>
+          <div>
+            <label className="font-semibold block mb-1">Giờ</label>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => {
+                setTime(e.target.value);
+                setSelected(null);
+              }}
+              className="w-full h-10 px-3 rounded-xl bg-stonebg border border-forest/15"
+            />
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          <input
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+            className="hidden"
+            aria-hidden="true"
+          />
+
+          <input
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Họ và tên *"
+            className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+          />
+          <input
+            required
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="Số điện thoại *"
+            className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 font-mono focus:outline-none focus:ring-2 focus:ring-terra"
+          />
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={guests}
+            onChange={(e) => setGuests(Number(e.target.value))}
+            placeholder="Số khách"
+            className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15"
+          />
+
+          <div className="flex flex-wrap gap-1.5">
+            {["Sinh nhật", "Kỷ niệm", "Ghế trẻ em"].map((occ) => (
+              <label
+                key={occ}
+                className="px-3 py-1.5 rounded-full bg-stonebg border border-forest/15 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={occasions.includes(occ)}
+                  onChange={() => toggleOccasion(occ)}
+                  className="mr-1 accent-terra"
+                />
+                {occ}
+              </label>
+            ))}
+          </div>
+
+          <textarea
+            rows={2}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ghi chú thêm..."
+            className="w-full p-3 rounded-xl bg-stonebg border border-forest/15 resize-none"
+          />
+
+          {turnstileSiteKey ? (
+            <div id="aurora-turnstile-widget" className="min-h-[65px] flex justify-center" />
+          ) : (
+            <div className="px-3 py-2 rounded-xl bg-stonebg flex items-center justify-between text-[11px] text-forest/70">
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" /> Chống spam 4 lớp (Cooldown 3p · Max 2 đơn)
+              </span>
+              <span className="text-emerald-700 font-semibold">Đang bật</span>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-sheen w-full h-12 rounded-full bg-terra hover:bg-terradark text-white font-semibold text-sm cursor-pointer transition disabled:opacity-60"
+          >
+            {submitting ? "Đang gửi..." : "Gửi yêu cầu xác nhận"}
+          </button>
+        </form>
+
+        {result && (
+          <div className="p-3.5 rounded-2xl bg-forest text-stonebg text-xs space-y-1">
+            <div className="font-semibold">{result.code} · Chờ quán gọi xác nhận</div>
+            <div>
+              {result.table} · {result.time}
+            </div>
+            {result.occ && <div>Dịp: {result.occ}</div>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

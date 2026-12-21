@@ -1,0 +1,775 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BadgeCheck, Coins, Mail, MailCheck, ShieldCheck, Star, X } from "lucide-react";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { formatVND } from "@/lib/format";
+import { useApp } from "./AppProvider";
+
+interface MerchOrderRow {
+  id: string;
+  order_code: string;
+  status: string;
+  total: number;
+  delivery_method: string;
+  items: { id: string; name: string; variant: string; qty: number }[];
+  createdAtMs: number;
+}
+
+interface DineOrderRow {
+  id: string;
+  table_id: string;
+  total: number;
+  dateLabel: string;
+  itemsSummary: string;
+}
+
+const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
+  pending_payment: { label: "Chờ CK", cls: "text-amber-700" },
+  paid: { label: "Đã thanh toán", cls: "text-emerald-700" },
+  cancel_requested: { label: "Chờ hủy", cls: "text-orange-700" },
+  packing: { label: "Đang đóng gói", cls: "text-blue-700" },
+  shipping: { label: "Đang giao", cls: "text-indigo-700" },
+  completed: { label: "Hoàn tất", cls: "text-emerald-700" },
+  cancelled: { label: "Đã hủy", cls: "text-red-600" },
+};
+
+export function AccountClient() {
+  const {
+    user,
+    authLoading,
+    loginWithGoogle,
+    loginWithEmail,
+    registerWithEmail,
+    resetPassword,
+    resendVerificationEmail,
+    reloadUser,
+    logout,
+    showToast,
+    openVietQR,
+  } = useApp();
+
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [tab, setTab] = useState<"link" | "dine" | "merch">("link");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPw, setLoginPw] = useState("");
+  const [regName, setRegName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPw, setRegPw] = useState("");
+  const [regPw2, setRegPw2] = useState("");
+  const [linkPhone, setLinkPhone] = useState("");
+  const [pendingLink, setPendingLink] = useState<{ phone: string; code: string } | null>(null);
+  const [merchOrders, setMerchOrders] = useState<MerchOrderRow[]>([]);
+  const [dineOrders, setDineOrders] = useState<DineOrderRow[]>([]);
+  const [reviewTarget, setReviewTarget] = useState<{
+    orderId: string;
+    productId: string;
+    productName: string;
+    variant: string;
+  } | null>(null);
+  const [reviewStars, setReviewStars] = useState(5);
+  const [reviewText, setReviewText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Realtime subscribe to user's merch_orders + lazy auto-cancel expired >30m
+  useEffect(() => {
+    if (!db || !user) return;
+    const q = query(collection(db, "merch_orders"), where("uid", "==", user.uid));
+    const unsub = onSnapshot(q, (snap) => {
+      const now = Date.now();
+      const rows: MerchOrderRow[] = [];
+      snap.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        const ts =
+          d.created_at && typeof d.created_at.toMillis === "function"
+            ? d.created_at.toMillis()
+            : now;
+        let status = String(d.status || "pending_payment");
+
+        // Lazy auto-cancel pending_payment older than 30 minutes
+        if (status === "pending_payment" && now - ts > 30 * 60 * 1000 && db) {
+          status = "cancelled";
+          updateDoc(doc(db, "merch_orders", docSnap.id), {
+            status: "cancelled",
+            cancel_reason: "Tự động hủy quá 30 phút chưa thanh toán",
+            updated_at: serverTimestamp(),
+          }).catch(() => {});
+        }
+
+        rows.push({
+          id: docSnap.id,
+          order_code: String(d.order_code || docSnap.id),
+          status,
+          total: Number(d.total) || 0,
+          delivery_method: String(d.delivery_method || "pickup"),
+          items: Array.isArray(d.items) ? d.items : [],
+          createdAtMs: ts,
+        });
+      });
+      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      setMerchOrders(rows);
+    });
+    return () => unsub();
+  }, [user?.uid]);
+
+  // Check existing pending phone_link_requests
+  useEffect(() => {
+    if (!db || !user) return;
+    const q = query(
+      collection(db, "phone_link_requests"),
+      where("uid", "==", user.uid),
+      where("status", "==", "pending_link")
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      if (snap.empty) setPendingLink(null);
+      else {
+        const d = snap.docs[0].data();
+        setPendingLink({
+          phone: String(d.phone || ""),
+          code: String(d.verification_code || ""),
+        });
+      }
+    });
+    return () => unsub();
+  }, [user?.uid]);
+
+  // Load dine-in orders linked to POS phone
+  useEffect(() => {
+    if (!db || !user?.linkedPhone) {
+      setDineOrders([]);
+      return;
+    }
+    const q = query(
+      collection(db, "orders"),
+      where("customer_phone", "==", user.linkedPhone)
+    );
+    getDocs(q)
+      .then((snap) => {
+        const rows: DineOrderRow[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const dt =
+            d.created_at && typeof d.created_at.toDate === "function"
+              ? d.created_at.toDate().toLocaleDateString("vi-VN")
+              : "";
+          return {
+            id: docSnap.id,
+            table_id: String(d.table_id || ""),
+            total: Number(d.final_total ?? d.total ?? d.total_amount ?? 0),
+            dateLabel: dt,
+            itemsSummary: String(d.note || d.status || "Hóa đơn tại quán"),
+          };
+        });
+        setDineOrders(rows);
+      })
+      .catch(() => {});
+  }, [user?.linkedPhone]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await loginWithEmail(loginEmail, loginPw);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Đăng nhập thất bại.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (regPw !== regPw2) return showToast("Mật khẩu nhập lại chưa khớp!");
+    setBusy(true);
+    try {
+      await registerWithEmail(regName.trim(), regEmail.trim(), regPw);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Đăng ký thất bại.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!loginEmail.trim()) return showToast("Nhập Email trước khi bấm Quên mật khẩu.");
+    try {
+      await resetPassword(loginEmail.trim());
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Không thể gửi email đặt lại.");
+    }
+  };
+
+  const handleRequestLink = async () => {
+    const phone = linkPhone.trim();
+    if (!phone || phone.length < 9) return showToast("Vui lòng nhập SĐT hợp lệ (9–15 số).");
+    if (!user || !db) return;
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    try {
+      await addDoc(collection(db, "phone_link_requests"), {
+        uid: user.uid,
+        user_name: user.name,
+        email: user.email,
+        phone,
+        verification_code: code,
+        status: "pending_link",
+        created_at: serverTimestamp(),
+      });
+      setLinkPhone("");
+      showToast("Đã gửi yêu cầu liên kết SĐT chờ thu ngân duyệt!");
+    } catch {
+      showToast("Không thể gửi yêu cầu liên kết SĐT.");
+    }
+  };
+
+  const handleCancelOrder = async (order: MerchOrderRow) => {
+    if (!db) return;
+    const isPaidRequest = order.status === "paid";
+    const nextStatus = isPaidRequest ? "cancel_requested" : "cancelled";
+    await updateDoc(doc(db, "merch_orders", order.id), {
+      status: nextStatus,
+      cancel_reason: isPaidRequest
+        ? "Khách yêu cầu hủy đơn đã CK"
+        : "Khách tự hủy đơn chờ CK",
+      updated_at: serverTimestamp(),
+    });
+    showToast(
+      isPaidRequest
+        ? `Đã gửi yêu cầu hủy đơn ${order.order_code}!`
+        : `Đã hủy đơn ${order.order_code}!`
+    );
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!db || !user || !reviewTarget) return;
+    await addDoc(collection(db, "merch_reviews"), {
+      uid: user.uid,
+      user_name: user.name,
+      order_id: reviewTarget.orderId,
+      product_id: reviewTarget.productId,
+      product_name: reviewTarget.productName,
+      variant: reviewTarget.variant,
+      rating: reviewStars,
+      comment: reviewText.trim(),
+      approved: false,
+      created_at: serverTimestamp(),
+    });
+    setReviewTarget(null);
+    setReviewText("");
+    setReviewStars(5);
+    showToast("Đã gửi đánh giá chờ admin duyệt!");
+  };
+
+  if (authLoading) {
+    return (
+      <div className="py-24 text-center text-sm text-forest/60">
+        Đang kiểm tra trạng thái đăng nhập...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="grid md:grid-cols-12 rounded-[2.5rem] overflow-hidden shadow-2xl border border-forest/10 max-w-4xl mx-auto">
+        <div className="md:col-span-5 bg-forest text-stonebg p-8 md:p-10 flex flex-col justify-between gap-8">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-[0.26em] text-ochre">
+              Member Pass
+            </p>
+            <h1 className="font-grotesk font-semibold text-4xl leading-[1.08] mt-3">
+              Kết nối{" "}
+              <span className="font-serif italic font-normal text-ochre">Aurora</span>
+            </h1>
+            <p className="text-xs md:text-sm text-stonebg/75 mt-4 leading-relaxed">
+              Đăng nhập bằng Google hoặc tạo tài khoản Email để liên kết SĐT tại quán, theo dõi điểm tích lũy và dùng điểm giảm tối đa 20% cho đơn Merchandise.
+            </p>
+          </div>
+          <div className="space-y-2.5 text-xs text-stonebg/75 pt-6 border-t border-stonebg/15">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-ochre shrink-0" />
+              <span>1 tài khoản ↔ 1 SĐT tích điểm duy nhất</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Coins className="w-4 h-4 text-ochre shrink-0" />
+              <span>Trừ điểm tối đa 20% tiền hàng Mer</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <MailCheck className="w-4 h-4 text-ochre shrink-0" />
+              <span>Xác minh Email miễn phí (0đ phí SMS)</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="md:col-span-7 bg-white/90 p-7 md:p-10 space-y-5">
+          <div className="flex gap-1.5 bg-stonebg p-1 rounded-full">
+            <button
+              type="button"
+              onClick={() => setAuthMode("login")}
+              className={`flex-1 h-9 rounded-full text-xs font-semibold cursor-pointer transition ${
+                authMode === "login"
+                  ? "bg-forest text-stonebg"
+                  : "text-forest/70 hover:text-forest"
+              }`}
+            >
+              Đăng nhập
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthMode("register")}
+              className={`flex-1 h-9 rounded-full text-xs font-semibold cursor-pointer transition ${
+                authMode === "register"
+                  ? "bg-forest text-stonebg"
+                  : "text-forest/70 hover:text-forest"
+              }`}
+            >
+              Đăng ký mới
+            </button>
+          </div>
+
+          {authMode === "login" ? (
+            <form onSubmit={handleLogin} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold block mb-1 text-forest/80">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="ban@email.com"
+                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-forest/80">Mật khẩu</label>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="text-[11px] text-terra hover:underline cursor-pointer"
+                  >
+                    Quên mật khẩu?
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={loginPw}
+                  onChange={(e) => setLoginPw(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn-sheen w-full h-11 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+              >
+                {busy ? "Đang xử lý..." : "Đăng nhập bằng Email"}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleRegister} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold block mb-1 text-forest/80">Họ và tên</label>
+                <input
+                  type="text"
+                  required
+                  value={regName}
+                  onChange={(e) => setRegName(e.target.value)}
+                  placeholder="Nguyễn Minh Anh"
+                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1 text-forest/80">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  placeholder="ban@email.com"
+                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                />
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1 text-forest/80">Mật khẩu</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={regPw}
+                    onChange={(e) => setRegPw(e.target.value)}
+                    placeholder="Tối thiểu 6 ký tự"
+                    className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1 text-forest/80">
+                    Nhập lại mật khẩu
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={regPw2}
+                    onChange={(e) => setRegPw2(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn-sheen w-full h-11 rounded-full bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+              >
+                {busy ? "Đang tạo..." : "Tạo tài khoản"}
+              </button>
+              <p className="text-[11px] text-forest/60 leading-relaxed">
+                Hệ thống sẽ gửi email xác minh miễn phí trước khi liên kết SĐT và đặt hàng Merchandise.
+              </p>
+            </form>
+          )}
+
+          <div className="flex items-center gap-3 text-[11px] text-forest/50 uppercase tracking-widest">
+            <span className="flex-1 h-px bg-forest/10" />
+            <span>Hoặc</span>
+            <span className="flex-1 h-px bg-forest/10" />
+          </div>
+
+          <button
+            type="button"
+            onClick={loginWithGoogle}
+            className="w-full h-11 px-6 rounded-full bg-white hover:bg-stonebg border border-forest/20 text-forest text-xs font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
+          >
+            <Mail className="w-4 h-4 text-terra" /> Tiếp tục với Google
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid lg:grid-cols-12 gap-7 items-start">
+      <aside className="lg:col-span-4 space-y-5">
+        <div className="bg-forest text-stonebg rounded-[2rem] p-7 flex flex-col justify-between min-h-[240px]">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-mono uppercase text-ochre">Aurora Member</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+          </div>
+          <div>
+            <div className="font-grotesk font-bold text-3xl">{user.name}</div>
+            <div className="text-xs text-stonebg/65">{user.email}</div>
+          </div>
+          <div className="pt-4 border-t border-stonebg/15 flex items-end justify-between">
+            <div>
+              <div className="text-[10px] font-mono uppercase text-stonebg/60">
+                Điểm khả dụng
+              </div>
+              <div className="font-grotesk font-bold text-3xl text-ochre">
+                {formatVND(user.points)}
+              </div>
+            </div>
+            <div className="text-right text-[11px] text-stonebg/70">
+              {user.linkedPhone ? `SĐT: ${user.linkedPhone}` : "Chưa liên kết SĐT"}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white/85 rounded-[1.75rem] p-2.5 border border-forest/10 text-xs font-semibold space-y-1">
+          {[
+            { key: "link", label: "Liên kết SĐT tại quán" },
+            { key: "dine", label: `Lịch sử thưởng thức (${dineOrders.length})` },
+            { key: "merch", label: `Đơn Mer & Đánh giá (${merchOrders.length})` },
+          ].map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key as "link" | "dine" | "merch")}
+              className={`w-full text-left px-4 py-3 rounded-2xl cursor-pointer transition ${
+                tab === t.key ? "bg-forest text-stonebg" : "hover:bg-forest/5"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={logout}
+            className="w-full text-left px-4 py-3 rounded-2xl text-red-700 hover:bg-red-50 cursor-pointer"
+          >
+            Đăng xuất
+          </button>
+        </div>
+      </aside>
+
+      <div className="lg:col-span-8 bg-white/85 rounded-[2rem] p-7 border border-forest/10 space-y-5">
+        {!user.emailVerified && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <div className="font-bold text-amber-900">Chưa xác minh email</div>
+              <div className="text-amber-800">
+                Vui lòng mở hộp thư <strong>{user.email}</strong> (kiểm tra cả mục Spam) và bấm liên kết xác minh.
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await resendVerificationEmail();
+                  } catch (err: unknown) {
+                    showToast(
+                      err instanceof Error
+                        ? err.message
+                        : "Không thể gửi lại email lúc này."
+                    );
+                  }
+                }}
+                className="px-3.5 py-2 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer transition"
+              >
+                Gửi lại email xác minh
+              </button>
+              <button
+                type="button"
+                onClick={() => reloadUser()}
+                className="px-3.5 py-2 rounded-full border border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold cursor-pointer transition"
+              >
+                Tôi đã xác minh
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === "link" && (
+          <div className="space-y-5">
+            <h2 className="font-grotesk font-bold text-2xl">
+              Liên kết SĐT tích điểm (Phương án C)
+            </h2>
+            {pendingLink ? (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+                <div className="text-sm font-semibold text-amber-900">
+                  Chờ quầy duyệt: {pendingLink.phone}
+                </div>
+                <div className="text-amber-800">
+                  Mã đối chiếu: <strong>{pendingLink.code}</strong> — báo thu ngân hoặc Zalo OA để xác nhận trên <code>admin.html</code>.
+                </div>
+              </div>
+            ) : user.linkedPhone ? (
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-emerald-900">
+                    Đã liên kết: {user.linkedPhone}
+                  </div>
+                  <div className="text-xs text-emerald-700 mt-0.5">
+                    1 tài khoản ↔ 1 SĐT duy nhất (đồng bộ nguyên điểm &amp; lịch sử POS).
+                  </div>
+                </div>
+                <BadgeCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-stonebg text-xs text-forest/75">
+                Bạn chưa liên kết số điện thoại tích điểm tại quán. Nhập SĐT bên dưới để gửi yêu cầu cho thu ngân duyệt (0đ phí SMS).
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="tel"
+                value={linkPhone}
+                onChange={(e) => setLinkPhone(e.target.value)}
+                placeholder="Nhập SĐT muốn liên kết..."
+                className="flex-1 h-11 px-3.5 rounded-xl bg-stonebg border border-forest/15 font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleRequestLink}
+                className="h-11 px-6 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
+              >
+                Gửi yêu cầu
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === "dine" && (
+          <div className="space-y-3">
+            <h2 className="font-grotesk font-bold text-2xl mb-2">
+              Lịch sử thưởng thức tại quán
+            </h2>
+            {!user.linkedPhone ? (
+              <p className="text-xs text-forest/65">
+                Hãy liên kết SĐT tại quán ở tab đầu tiên để xem lịch sử hóa đơn từ POS.
+              </p>
+            ) : dineOrders.length === 0 ? (
+              <p className="text-xs text-forest/65">
+                Chưa có hóa đơn nào gắn với số điện thoại {user.linkedPhone}.
+              </p>
+            ) : (
+              dineOrders.map((o) => (
+                <div
+                  key={o.id}
+                  className="p-4 rounded-2xl bg-stonebg flex justify-between text-xs"
+                >
+                  <div>
+                    <strong className="text-sm">
+                      {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
+                      {o.dateLabel ? ` · ${o.dateLabel}` : ""}
+                    </strong>
+                    <div className="text-forest/65 mt-0.5">{o.itemsSummary}</div>
+                  </div>
+                  <strong className="text-sm">{formatVND(o.total)}</strong>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {tab === "merch" && (
+          <div className="space-y-3">
+            <h2 className="font-grotesk font-bold text-2xl mb-2">
+              Đơn Merchandise &amp; Đánh giá
+            </h2>
+            {merchOrders.length === 0 ? (
+              <p className="text-xs text-forest/65">Bạn chưa có đơn hàng Merchandise nào.</p>
+            ) : (
+              merchOrders.map((o) => {
+                const st = STATUS_LABEL[o.status] || { label: o.status, cls: "text-forest/70" };
+                const firstItem = o.items[0];
+                return (
+                  <div
+                    key={o.id}
+                    className="p-4 rounded-2xl bg-stonebg space-y-2.5 text-xs"
+                  >
+                    <div className="flex justify-between">
+                      <span>
+                        <strong className="font-mono">#{o.order_code}</strong> ·{" "}
+                        <span className={`font-semibold ${st.cls}`}>{st.label}</span>
+                      </span>
+                      <strong className="text-sm">{formatVND(o.total)}</strong>
+                    </div>
+                    <div className="text-forest/65">
+                      {o.items
+                        .map((i) => `${i.name} (${i.variant}) × ${i.qty}`)
+                        .join(", ")}{" "}
+                      · {o.delivery_method === "ship" ? "Giao hàng" : "Nhận tại quán"}
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {o.status === "pending_payment" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openVietQR(o.order_code, o.total, o.id)}
+                            className="px-4 py-1.5 rounded-full bg-forest hover:bg-terra text-stonebg font-semibold cursor-pointer transition"
+                          >
+                            Quét VietQR
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCancelOrder(o)}
+                            className="px-4 py-1.5 rounded-full border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition"
+                          >
+                            Hủy đơn
+                          </button>
+                        </>
+                      )}
+                      {o.status === "paid" && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelOrder(o)}
+                          className="px-4 py-1.5 rounded-full border border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold cursor-pointer transition"
+                        >
+                          Yêu cầu hủy
+                        </button>
+                      )}
+                      {o.status === "completed" && firstItem && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReviewTarget({
+                              orderId: o.id,
+                              productId: firstItem.id,
+                              productName: firstItem.name,
+                              variant: firstItem.variant,
+                            })
+                          }
+                          className="px-4 py-1.5 rounded-full bg-terra hover:bg-terradark text-white font-semibold cursor-pointer transition"
+                        >
+                          Viết đánh giá
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Review Modal */}
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitReview}
+            className="bg-stonebg rounded-[2rem] w-full max-w-md p-7 shadow-2xl relative space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setReviewTarget(null)}
+              className="absolute top-5 right-5 w-9 h-9 rounded-full hover:bg-forest/10 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="font-grotesk font-bold text-2xl">Viết đánh giá</h3>
+            <p className="text-xs text-forest/65">
+              {reviewTarget.productName} · {reviewTarget.variant}
+            </p>
+            <div className="flex gap-1.5">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setReviewStars(n)}
+                  className="cursor-pointer"
+                >
+                  <Star
+                    className={`w-6 h-6 ${
+                      n <= reviewStars ? "fill-ochre text-ochre" : "text-forest/20"
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+            <textarea
+              required
+              rows={3}
+              value={reviewText}
+              onChange={(e) => setReviewText(e.target.value)}
+              placeholder="Cảm nhận thực tế của bạn..."
+              className="w-full p-3.5 rounded-2xl bg-white/85 border border-forest/15 text-xs"
+            />
+            <button
+              type="submit"
+              className="w-full h-11 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
+            >
+              Gửi đánh giá (chờ duyệt)
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

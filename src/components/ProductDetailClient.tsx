@@ -1,0 +1,304 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Coins, Plus, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
+import type { MerchProduct } from "@/lib/types";
+import { formatVND } from "@/lib/format";
+import { useApp } from "./AppProvider";
+
+export function ProductDetailClient({
+  product,
+  related,
+}: {
+  product: MerchProduct;
+  related: MerchProduct[];
+}) {
+  const { addToCart, setCartOpen } = useApp();
+  const [imgIdx, setImgIdx] = useState(0);
+  const [variant, setVariant] = useState(product.variants[0]);
+  const [qty, setQty] = useState(1);
+
+  const handleAdd = (openCart: boolean) => {
+    addToCart(product, variant, qty);
+    if (openCart) setCartOpen(true);
+  };
+
+  return (
+    <>
+      <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        {/* Left: Compact vertical thumbnails + main image */}
+        <div className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-3.5 items-start">
+          <div className="flex sm:flex-col gap-2.5 w-full sm:w-20 shrink-0">
+            {product.gallery.map((src, i) => (
+              <button
+                key={`${src}-${i}`}
+                type="button"
+                onClick={() => setImgIdx(i)}
+                className={`aspect-square flex-1 sm:flex-none sm:w-20 rounded-xl overflow-hidden border-2 cursor-pointer transition ${
+                  i === imgIdx
+                    ? "border-terra shadow-md"
+                    : "border-transparent opacity-65 hover:opacity-100"
+                }`}
+              >
+                <img
+                  src={src}
+                  alt={`${product.name} góc ${i + 1}`}
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex-1 w-full aspect-[4/3] rounded-[2rem] overflow-hidden bg-forest shadow-xl">
+            <img
+              src={product.gallery[imgIdx] || product.img}
+              alt={product.name}
+              className="w-full h-full object-cover"
+            />
+            <span className="absolute top-4 left-4 glass-dark text-stonebg text-[10px] font-mono px-3 py-1 rounded-full">
+              NO. {product.num} · {product.catLabel}
+            </span>
+            <span className="absolute bottom-4 right-4 glass-bar text-forest text-xs font-semibold px-3 py-1 rounded-full inline-flex items-center gap-1.5">
+              <Star className="w-3.5 h-3.5 fill-ochre text-ochre" />
+              {product.rating} ({product.reviews.length} đánh giá)
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Buy box */}
+        <div className="lg:col-span-5 bg-white/85 backdrop-blur rounded-[2rem] p-7 md:p-8 border border-forest/10 shadow-lg space-y-6">
+          <div>
+            <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-widest">
+              <span className="text-terra">{product.catLabel}</span>
+              <span className="text-emerald-700 font-semibold">
+                ● Còn {product.stock} sản phẩm
+              </span>
+            </div>
+            <h1 className="font-grotesk font-semibold text-3xl md:text-4xl tracking-tight mt-2">
+              {product.name}
+            </h1>
+            <div className="flex items-baseline gap-3 mt-3">
+              <span className="font-grotesk font-bold text-3xl text-terra">
+                {formatVND(product.price)}
+              </span>
+              <span className="text-xs text-forest/55">
+                Tích điểm +{formatVND(Math.round(product.price * 0.07))} (Gold)
+              </span>
+            </div>
+            <p className="text-sm text-forest/75 leading-relaxed mt-4">{product.desc}</p>
+          </div>
+
+          <div className="pt-5 border-t border-forest/10 space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-forest/70">
+              Chọn phiên bản: <span className="text-forest">{variant}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {product.variants.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setVariant(v)}
+                  className={`px-4 py-2 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    v === variant
+                      ? "bg-forest text-stonebg shadow-sm"
+                      : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="inline-flex items-center rounded-full bg-stonebg border border-forest/15 h-12 px-2">
+              <button
+                type="button"
+                onClick={() => setQty((q) => Math.max(1, q - 1))}
+                className="w-8 h-8 rounded-full hover:bg-forest/10 flex items-center justify-center font-bold cursor-pointer"
+              >
+                -
+              </button>
+              <span className="w-9 text-center font-grotesk font-bold text-sm">{qty}</span>
+              <button
+                type="button"
+                onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
+                className="w-8 h-8 rounded-full hover:bg-forest/10 flex items-center justify-center font-bold cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleAdd(false)}
+              className="flex-1 h-12 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
+            >
+              <ShoppingBag className="w-4 h-4" /> Thêm vào giỏ
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleAdd(true)}
+            className="btn-sheen w-full h-12 rounded-full bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition"
+          >
+            Mua ngay · Thanh toán VietQR
+          </button>
+
+          <div className="pt-5 border-t border-forest/10 grid grid-cols-2 gap-3 text-[11px] text-forest/75">
+            <div className="flex items-center gap-2">
+              <QrCode className="w-4 h-4 text-terra shrink-0" />
+              <span>Chỉ VietQR / SePay</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Coins className="w-4 h-4 text-terra shrink-0" />
+              <span>Dùng điểm ≤ 20%</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Store className="w-4 h-4 text-terra shrink-0" />
+              <span>Lấy tại quán 0đ</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <RefreshCw className="w-4 h-4 text-terra shrink-0" />
+              <span>Đổi trả lỗi 7 ngày</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Both Story/Specs AND Reviews rendered in DOM for full SEO indexing */}
+      <div className="mt-16 pt-12 border-t border-forest/10 grid lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-5 space-y-3">
+          <h2 className="font-grotesk font-semibold text-2xl">
+            Câu chuyện <span className="font-serif italic font-normal text-terra">sản phẩm</span>
+          </h2>
+          <p className="text-sm text-forest/75 leading-relaxed">{product.story}</p>
+        </div>
+        <div className="lg:col-span-7 bg-white/80 rounded-[1.75rem] border border-forest/10 divide-y divide-forest/10 overflow-hidden">
+          {product.specs.map(([k, v]) => (
+            <div
+              key={k}
+              className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-sm"
+            >
+              <span className="text-forest/60 font-medium">{k}</span>
+              <span className="font-semibold text-forest sm:text-right">{v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-14 pt-12 border-t border-forest/10 grid lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-4 bg-forest text-stonebg rounded-[2rem] p-7 space-y-4">
+          <div className="text-[11px] font-mono uppercase tracking-widest text-ochre">
+            Đánh giá đã xác minh
+          </div>
+          <div className="flex items-end gap-3">
+            <span className="font-grotesk font-bold text-6xl leading-none">
+              {product.rating}
+            </span>
+            <span className="text-xs text-stonebg/70 pb-1">
+              / 5 · {product.reviews.length} nhận xét
+            </span>
+          </div>
+          <p className="text-xs text-stonebg/70 leading-relaxed">
+            Chỉ khách hàng đã mua và có đơn hàng ở trạng thái <strong>Hoàn tất</strong> mới có thể gửi đánh giá.
+          </p>
+          <Link
+            href="/tai-khoan"
+            className="w-full h-11 rounded-full bg-terra hover:bg-terradark text-white text-xs font-semibold inline-flex items-center justify-center transition"
+          >
+            Xem đơn hàng để đánh giá
+          </Link>
+        </div>
+
+        <div className="lg:col-span-8 space-y-4">
+          {product.reviews.map((r) => (
+            <article
+              key={r.id}
+              className="bg-white/80 rounded-[1.5rem] p-5 border border-forest/10 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-grotesk font-semibold text-sm text-forest">
+                    {r.name}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                    Đã mua · {r.variant}
+                  </span>
+                </div>
+                <span className="text-forest/55 font-mono">{r.date}</span>
+              </div>
+              <div className="flex gap-0.5">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Star
+                    key={i}
+                    className={`w-3.5 h-3.5 ${
+                      i <= r.stars ? "fill-ochre text-ochre" : "text-forest/20"
+                    }`}
+                  />
+                ))}
+              </div>
+              <p className="text-sm text-forest/80 leading-relaxed">{r.text}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      {/* Compact Related Products */}
+      <div className="mt-16 pt-12 border-t border-forest/10">
+        <div className="flex items-end justify-between gap-4 mb-8">
+          <h2 className="font-grotesk font-semibold text-3xl md:text-4xl tracking-tight">
+            Có thể bạn <span className="font-serif italic font-normal text-terra">cũng thích</span>
+          </h2>
+          <Link
+            href="/mer"
+            className="text-xs font-mono uppercase tracking-widest border-b border-forest pb-1 hover:text-terra hover:border-terra transition"
+          >
+            Xem tất cả →
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {related.map((rp) => (
+            <article
+              key={rp.id}
+              className="bg-white/80 rounded-[1.25rem] p-2 border border-forest/10 card-lift group"
+            >
+              <Link
+                href={`/mer/${rp.slug}`}
+                className="aspect-[4/3] rounded-[0.9rem] overflow-hidden bg-stonebg block"
+              >
+                <img
+                  src={rp.img}
+                  alt={rp.name}
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+              </Link>
+              <div className="px-1.5 pt-2.5 pb-1 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <Link
+                    href={`/mer/${rp.slug}`}
+                    className="font-grotesk font-semibold text-xs hover:text-terra truncate block"
+                  >
+                    {rp.name}
+                  </Link>
+                  <div className="text-[11px] text-terra font-semibold mt-0.5">
+                    {formatVND(rp.price)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addToCart(rp)}
+                  aria-label={`Thêm ${rp.name}`}
+                  className="w-7 h-7 rounded-full bg-forest text-stonebg flex items-center justify-center cursor-pointer hover:bg-terra transition shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}

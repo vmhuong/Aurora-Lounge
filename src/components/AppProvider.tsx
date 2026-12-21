@@ -1,0 +1,503 @@
+"use client";
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import { auth, db, googleProvider } from "@/lib/firebase";
+import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
+import {
+  buildMerchMemo,
+  DEFAULT_BANK_CONFIG,
+  getBankConfig,
+  getMerchVietQrUrl,
+  type BankConfig,
+} from "@/lib/vietqr";
+import type { CartItem, MerchProduct } from "@/lib/types";
+import { CheckCircle2, Copy, X } from "lucide-react";
+
+interface MemberInfo {
+  uid: string;
+  name: string;
+  email: string;
+  linkedPhone: string | null;
+  points: number;
+  emailVerified: boolean;
+}
+
+interface QrModalState {
+  code: string;
+  docId?: string;
+  amount: number;
+  seconds: number;
+  paid?: boolean;
+}
+
+interface AppContextValue {
+  cart: CartItem[];
+  cartCount: number;
+  cartOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  delivery: "pickup" | "ship";
+  setDelivery: (d: "pickup" | "ship") => void;
+  usePoints: boolean;
+  setUsePoints: (v: boolean) => void;
+  addToCart: (product: MerchProduct, variant?: string, qty?: number) => void;
+  changeQty: (index: number, delta: number) => void;
+  clearCart: () => void;
+  subtotal: number;
+  shippingFee: number;
+  maxPoints: number;
+  pointsUsed: number;
+  total: number;
+  user: MemberInfo | null;
+  authLoading: boolean;
+  refreshUserProfile: () => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  reloadUser: () => Promise<void>;
+  logout: () => Promise<void>;
+  showToast: (msg: string) => void;
+  openVietQR: (orderCode: string, amount: number, docId?: string) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used inside AppProvider");
+  return ctx;
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [delivery, setDelivery] = useState<"pickup" | "ship">("pickup");
+  const [usePoints, setUsePoints] = useState(false);
+  const [user, setUser] = useState<MemberInfo | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+  const [qrModal, setQrModal] = useState<QrModalState | null>(null);
+  const [bankConfig, setBankConfig] = useState<BankConfig>(DEFAULT_BANK_CONFIG);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Load bank config from Firestore settings/payment
+  useEffect(() => {
+    getBankConfig().then(setBankConfig).catch(() => {});
+  }, []);
+
+  // Countdown for VietQR modal (30:00)
+  useEffect(() => {
+    if (!qrModal || qrModal.paid || qrModal.seconds <= 0) return;
+    const timer = setInterval(() => {
+      setQrModal((prev) =>
+        prev ? { ...prev, seconds: Math.max(0, prev.seconds - 1) } : null
+      );
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [qrModal?.code, qrModal?.paid]);
+
+  // Realtime listen to merch_orders/{docId} for auto-confirmation when SePay/admin marks paid
+  useEffect(() => {
+    if (!db || !qrModal?.docId) return;
+    const unsub = onSnapshot(doc(db, "merch_orders", qrModal.docId), (snap) => {
+      if (!snap.exists()) return;
+      const status = snap.data()?.status;
+      if (status === "paid" || status === "packing" || status === "shipping" || status === "completed") {
+        setQrModal((prev) => (prev ? { ...prev, paid: true } : null));
+        showToast(`Đơn ${qrModal.code} đã nhận thanh toán thành công!`);
+      } else if (status === "cancelled") {
+        setQrModal(null);
+        showToast(`Đơn ${qrModal.code} đã được hủy.`);
+      }
+    });
+    return () => unsub();
+  }, [qrModal?.docId, qrModal?.code, showToast]);
+
+  // Persist cart in localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("aurora_web2_cart");
+      if (saved) setCart(JSON.parse(saved));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("aurora_web2_cart", JSON.stringify(cart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [cart]);
+
+  const loadMemberDoc = useCallback(async (fbUser: User) => {
+    let linkedPhone: string | null = null;
+    let points = 0;
+    if (db) {
+      try {
+        const userRef = doc(db, "users", fbUser.uid);
+        const snap = await getDoc(userRef);
+        if (snap.exists()) {
+          const data = snap.data();
+          linkedPhone = typeof data.linked_phone === "string" ? data.linked_phone : null;
+          points = typeof data.points_balance === "number" ? data.points_balance : 0;
+          // Refresh live points from POS customers/{phone} if linked
+          if (linkedPhone) {
+            try {
+              const custSnap = await getDoc(doc(db, "customers", linkedPhone));
+              if (custSnap.exists()) {
+                const c = custSnap.data();
+                if (typeof c.points === "number") points = c.points;
+                else if (typeof c.points_balance === "number") points = c.points_balance;
+              }
+            } catch {
+              // ignore customer read error
+            }
+          }
+        } else {
+          await setDoc(userRef, {
+            displayName: fbUser.displayName || fbUser.email?.split("@")[0] || "Khách hàng",
+            email: fbUser.email || "",
+            photoURL: fbUser.photoURL || "",
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp(),
+          });
+        }
+      } catch {
+        // ignore rules/offline error
+      }
+    }
+    setUser({
+      uid: fbUser.uid,
+      name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
+      email: fbUser.email || "",
+      linkedPhone,
+      points,
+      emailVerified: fbUser.emailVerified,
+    });
+  }, []);
+
+  const refreshUserProfile = useCallback(async () => {
+    if (auth?.currentUser) {
+      await loadMemberDoc(auth.currentUser);
+    }
+  }, [loadMemberDoc]);
+
+  useEffect(() => {
+    if (!auth) {
+      setAuthLoading(false);
+      return;
+    }
+    const unsub = onAuthStateChanged(auth, async (fbUser: User | null) => {
+      if (!fbUser) {
+        setUser(null);
+        setUsePoints(false);
+        setAuthLoading(false);
+        return;
+      }
+      await loadMemberDoc(fbUser);
+      setAuthLoading(false);
+    });
+    return () => unsub();
+  }, [loadMemberDoc]);
+
+  const addToCart = useCallback(
+    (product: MerchProduct, variant?: string, qty = 1) => {
+      const selectedVariant = variant || product.variants[0];
+      setCart((prev) => {
+        const idx = prev.findIndex((c) => c.id === product.id && c.variant === selectedVariant);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = { ...next[idx], qty: next[idx].qty + qty };
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            id: product.id,
+            slug: product.slug,
+            name: product.name,
+            price: product.price,
+            img: product.img,
+            variant: selectedVariant,
+            qty,
+          },
+        ];
+      });
+      showToast(`Đã thêm ${qty} × ${product.name} (${selectedVariant})`);
+    },
+    [showToast]
+  );
+
+  const changeQty = useCallback((index: number, delta: number) => {
+    setCart((prev) => {
+      const next = [...prev];
+      const newQty = (next[index]?.qty || 0) + delta;
+      if (newQty <= 0) next.splice(index, 1);
+      else next[index] = { ...next[index], qty: newQty };
+      return next;
+    });
+  }, []);
+
+  const clearCart = useCallback(() => setCart([]), []);
+
+  const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const shippingFee = delivery === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
+  const maxPoints = user ? Math.min(user.points, Math.floor(subtotal * MAX_POINTS_RATIO)) : 0;
+  const pointsUsed = user && usePoints ? maxPoints : 0;
+  const total = Math.max(0, subtotal - pointsUsed) + shippingFee;
+  const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+
+  const loginWithGoogle = useCallback(async () => {
+    if (!auth) return showToast("Chưa cấu hình Firebase Auth.");
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast("Đã đăng nhập bằng Google!");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Đăng nhập Google thất bại.";
+      showToast(message.includes("popup-closed") ? "Bạn đã đóng cửa sổ đăng nhập." : message);
+    }
+  }, [showToast]);
+
+  const loginWithEmail = useCallback(
+    async (email: string, password: string) => {
+      if (!auth) return showToast("Chưa cấu hình Firebase Auth.");
+      await signInWithEmailAndPassword(auth, email, password);
+      showToast("Đăng nhập thành công!");
+    },
+    [showToast]
+  );
+
+  const registerWithEmail = useCallback(
+    async (name: string, email: string, password: string) => {
+      if (!auth) return showToast("Chưa cấu hình Firebase Auth.");
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(cred.user, { displayName: name });
+      await sendEmailVerification(cred.user).catch(() => {});
+      showToast("Tạo tài khoản thành công! Vui lòng kiểm tra email để xác minh.");
+    },
+    [showToast]
+  );
+
+  const resetPassword = useCallback(
+    async (email: string) => {
+      if (!auth) return;
+      await sendPasswordResetEmail(auth, email);
+      showToast("Đã gửi email đặt lại mật khẩu!");
+    },
+    [showToast]
+  );
+
+  const resendVerificationEmail = useCallback(async () => {
+    if (!auth?.currentUser) return;
+    await sendEmailVerification(auth.currentUser);
+    showToast("Đã gửi lại email xác minh! Hãy kiểm tra hộp thư (kể cả Spam).");
+  }, [showToast]);
+
+  const reloadUser = useCallback(async () => {
+    if (!auth?.currentUser) return;
+    await auth.currentUser.reload();
+    await loadMemberDoc(auth.currentUser);
+    showToast(
+      auth.currentUser.emailVerified
+        ? "Email đã được xác minh thành công!"
+        : "Email chưa được xác minh. Vui lòng bấm link trong hộp thư."
+    );
+  }, [loadMemberDoc, showToast]);
+
+  const logout = useCallback(async () => {
+    if (!auth) return;
+    await signOut(auth);
+    showToast("Đã đăng xuất.");
+  }, [showToast]);
+
+  const openVietQR = useCallback((code: string, amount: number, docId?: string) => {
+    setQrModal({ code, amount, docId, seconds: 1800, paid: false });
+  }, []);
+
+  const handleCancelFromQr = async () => {
+    if (!qrModal) return;
+    if (db && qrModal.docId) {
+      try {
+        await updateDoc(doc(db, "merch_orders", qrModal.docId), {
+          status: "cancelled",
+          cancel_reason: "Khách hủy khi chờ thanh toán",
+          updated_at: serverTimestamp(),
+        });
+      } catch {
+        // ignore
+      }
+    }
+    setQrModal(null);
+    showToast(`Đã hủy đơn ${qrModal.code}.`);
+  };
+
+  const qrMemo = qrModal ? buildMerchMemo(qrModal.code) : "";
+  const qrUrl = qrModal ? getMerchVietQrUrl(qrModal.amount, qrModal.code, bankConfig) : "";
+
+  return (
+    <AppContext.Provider
+      value={{
+        cart,
+        cartCount,
+        cartOpen,
+        setCartOpen,
+        delivery,
+        setDelivery,
+        usePoints,
+        setUsePoints,
+        addToCart,
+        changeQty,
+        clearCart,
+        subtotal,
+        shippingFee,
+        maxPoints,
+        pointsUsed,
+        total,
+        user,
+        authLoading,
+        refreshUserProfile,
+        loginWithGoogle,
+        loginWithEmail,
+        registerWithEmail,
+        resetPassword,
+        resendVerificationEmail,
+        reloadUser,
+        logout,
+        showToast,
+        openVietQR,
+      }}
+    >
+      {children}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed top-24 left-1/2 -translate-x-1/2 z-[70] px-5 py-2.5 rounded-full glass-dark text-stonebg text-xs font-semibold shadow-2xl"
+        >
+          {toast}
+        </div>
+      )}
+
+      {qrModal && (
+        <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-stonebg rounded-[2rem] w-full max-w-md p-6 md:p-7 shadow-2xl relative text-center space-y-3.5">
+            <button
+              type="button"
+              onClick={() => setQrModal(null)}
+              aria-label="Đóng"
+              className="absolute top-5 right-5 w-9 h-9 rounded-full hover:bg-forest/10 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {qrModal.paid ? (
+              <div className="py-6 space-y-4">
+                <CheckCircle2 className="w-16 h-16 text-emerald-600 mx-auto" />
+                <h3 className="font-grotesk font-bold text-3xl text-emerald-800">
+                  Thanh toán thành công!
+                </h3>
+                <p className="text-sm text-forest/75">
+                  Đơn <strong>{qrModal.code}</strong> ({formatVND(qrModal.amount)}) đã được xác nhận.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setQrModal(null)}
+                  className="w-full h-11 rounded-full bg-forest text-stonebg text-xs font-semibold cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] font-mono uppercase tracking-widest text-terra">
+                  Chờ chuyển khoản ·{" "}
+                  {String(Math.floor(qrModal.seconds / 60)).padStart(2, "0")}:
+                  {String(qrModal.seconds % 60).padStart(2, "0")}
+                </p>
+                <h3 className="font-grotesk font-bold text-2xl">Quét mã VietQR</h3>
+                <div className="mx-auto w-56 rounded-2xl bg-white border border-forest/15 p-2 shadow-sm">
+                  <img
+                    src={qrUrl}
+                    alt={`VietQR ${qrModal.code}`}
+                    className="w-full h-auto rounded-xl"
+                  />
+                </div>
+                <div className="bg-white/85 rounded-2xl p-3.5 text-xs text-left space-y-1.5 border border-forest/10">
+                  <div className="flex justify-between">
+                    <span className="text-forest/60">Ngân hàng</span>
+                    <span className="font-semibold">{bankConfig.bankName}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-forest/60">Số tài khoản</span>
+                    <span className="font-mono font-semibold">{bankConfig.accountNo}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-forest/60">Chủ tài khoản</span>
+                    <span className="font-semibold">{bankConfig.accountNameDisplay}</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-forest/10">
+                    <span className="text-forest/60">Nội dung CK</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(qrMemo);
+                        showToast(`Đã chép: ${qrMemo}`);
+                      }}
+                      className="inline-flex items-center gap-1 font-mono font-bold text-terra cursor-pointer"
+                    >
+                      {qrMemo} <Copy className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                <div className="font-grotesk font-bold text-2xl text-terra">
+                  {formatVND(qrModal.amount)}
+                </div>
+                <p className="text-[11px] text-forest/60">
+                  Hệ thống tự cập nhật ngay khi SePay nhận chuyển khoản (tự hủy sau 30 phút nếu chưa thanh toán).
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCancelFromQr}
+                  className="w-full h-11 rounded-full border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
+                >
+                  Hủy đơn hàng
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </AppContext.Provider>
+  );
+}

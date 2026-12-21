@@ -1,0 +1,80 @@
+export type ZoneKey = "A" | "B" | "C";
+
+export interface TableSpot {
+  id: string;
+  x: number;
+  y: number;
+  cap: string;
+  note: string;
+  reservedAt: string[];
+}
+
+export interface FloorZone {
+  key: ZoneKey;
+  tabLabel: string;
+  name: string;
+  img: string;
+  description: string;
+  spots: TableSpot[];
+}
+
+export interface ProductReview {
+  id: string;
+  name: string;
+  date: string;
+  stars: number;
+  variant: string;
+  text: string;
+}
+
+export interface MerchProduct {
+  id: string;
+  slug: string;
+  cat: "coffee" | "cup" | "apparel";
+  catLabel: string;
+  num: string;
+  name: string;
+  price: number;
+  stock: number;
+  rating: number;
+  variants: string[];
+  img: string;
+  gallery: string[];
+  desc: string;
+  story: string;
+  specs: [string, string][];
+  reviews: ProductReview[];
+}
+
+export interface StoreEvent {
+  slug: string;
+  tag: string;
+  date: string;
+  title: string;
+  desc: string;
+  img: string;
+  time: string;
+  zone: string;
+}
+
+export interface StoreStory {
+  id: string;
+  num: string;
+  tag: string;
+  title: string;
+  excerpt: string;
+  img: string;
+  href?: string;
+  ctaLabel?: string;
+  featured?: boolean;
+}
+
+export interface CartItem {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  img: string;
+  variant: string;
+  qty: number;
+}

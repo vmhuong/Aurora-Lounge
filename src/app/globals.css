@@ -1,26 +1,141 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-stonebg: #efece6;
+  --color-plaster: #f6f4ef;
+  --color-forest: #16211c;
+  --color-terra: #b85a3a;
+  --color-terradark: #96462b;
+  --color-ochre: #c89b3c;
+  --color-ash: #5e625c;
+
+  --font-sans: var(--font-be-vietnam-pro), "Be Vietnam Pro", system-ui, sans-serif;
+  --font-grotesk: var(--font-space-grotesk), "Space Grotesk", "Be Vietnam Pro", sans-serif;
+  --font-serif: var(--font-instrument-serif), "Instrument Serif", Georgia, serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #efece6;
+  color: #16211c;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Glass Pill Header (V6) */
+.glass-bar {
+  background: rgba(246, 244, 239, 0.8);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(22, 33, 28, 0.08);
+  box-shadow: 0 20px 50px rgba(22, 33, 28, 0.08);
+}
+
+.glass-dark {
+  background: rgba(22, 33, 28, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(239, 236, 230, 0.16);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+}
+
+.hotspot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms;
+}
+
+.hotspot:hover {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+.hotspot-active {
+  box-shadow: 0 0 0 6px rgba(184, 90, 58, 0.35), 0 0 0 2px #fff;
+  transform: translate(-50%, -50%) scale(1.16);
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 28s linear infinite;
+}
+
+.marquee-wrap:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes floatSoft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.float-soft {
+  animation: floatSoft 5.5s ease-in-out infinite;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(22px) scale(0.985);
+  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1), transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.reveal-delay-1 { transition-delay: 80ms; }
+.reveal-delay-2 { transition-delay: 160ms; }
+.reveal-delay-3 { transition-delay: 240ms; }
+
+.card-lift {
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-lift:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 22px 44px rgba(22, 33, 28, 0.12);
+}
+
+.btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-110%) skewX(-18deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.24), transparent);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-sheen:hover::after {
+  transform: translateX(115%) skewX(-18deg);
+}
+
+.header-pill {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), background 320ms ease, box-shadow 320ms ease;
+}
+
+.header-pill.scrolled {
+  background: rgba(246, 244, 239, 0.94);
+  box-shadow: 0 18px 44px rgba(22, 33, 28, 0.14);
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; }
+  .reveal { opacity: 1 !important; transform: none !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
