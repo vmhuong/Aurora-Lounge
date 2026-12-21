@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BadgeCheck, Coins, Mail, MailCheck, ShieldCheck, Star, X } from "lucide-react";
 import {
@@ -798,31 +799,23 @@ export function AccountClient() {
                       · {o.delivery_method === "ship" ? "Giao hàng" : "Nhận tại quán"}
                     </div>
                     <div className="flex flex-wrap justify-end gap-2">
-                      {o.status === "pending_payment" && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openVietQR(o.order_code, o.total, o.id)}
-                            className="px-4 py-1.5 rounded-full bg-forest hover:bg-terra text-stonebg font-semibold cursor-pointer transition"
-                          >
-                            Quét VietQR
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelOrder(o)}
-                            className="px-4 py-1.5 rounded-full border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition"
-                          >
-                            Hủy đơn
-                          </button>
-                        </>
-                      )}
-                      {o.status === "paid" && (
+                      <Link
+                        href={`/don-hang/${encodeURIComponent(o.order_code)}`}
+                        className="px-4 py-1.5 rounded-full bg-white border border-forest/15 hover:border-forest text-forest font-semibold transition"
+                      >
+                        {o.status === "pending_payment" ? "Xem QR / Thanh toán" : "Theo dõi đơn"}
+                      </Link>
+                      {(o.status === "pending_payment" || o.status === "paid") && (
                         <button
                           type="button"
                           onClick={() => handleCancelOrder(o)}
-                          className="px-4 py-1.5 rounded-full border border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold cursor-pointer transition"
+                          className={`px-4 py-1.5 rounded-full font-semibold cursor-pointer transition ${
+                            o.status === "paid"
+                              ? "border border-amber-300 text-amber-800 hover:bg-amber-50"
+                              : "border border-red-300 text-red-700 hover:bg-red-50"
+                          }`}
                         >
-                          Yêu cầu hủy
+                          {o.status === "paid" ? "Yêu cầu hủy" : "Hủy đơn"}
                         </button>
                       )}
                       {o.status === "completed" && firstItem && (

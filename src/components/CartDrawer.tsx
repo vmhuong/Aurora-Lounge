@@ -2,11 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { X } from "lucide-react";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { ArrowRight, X } from "lucide-react";
 import { formatVND } from "@/lib/format";
-import { buildMerchMemo } from "@/lib/vietqr";
 import { useApp } from "./AppProvider";
 
 export function CartDrawer() {
@@ -15,73 +12,30 @@ export function CartDrawer() {
     cart,
     cartOpen,
     setCartOpen,
-    delivery,
-    setDelivery,
-    usePoints,
-    setUsePoints,
     changeQty,
-    clearCart,
     subtotal,
-    shippingFee,
-    maxPoints,
-    pointsUsed,
-    total,
     user,
     showToast,
-    openVietQR,
   } = useApp();
 
   if (!cartOpen) return null;
 
-  const handleCheckout = async () => {
+  const handleGoCheckout = () => {
     if (!cart.length) return showToast("Giỏ hàng đang trống.");
-    if (!user) {
-      setCartOpen(false);
-      router.push("/tai-khoan");
-      return showToast("Cần đăng nhập tài khoản để đặt hàng Merchandise.");
-    }
-    const orderCode = `MER-${Math.floor(1000 + Math.random() * 9000)}`;
-    const memo = buildMerchMemo(orderCode);
-    let createdDocId: string | undefined;
-
-    if (db) {
-      try {
-        const ref = await addDoc(collection(db, "merch_orders"), {
-          uid: user.uid,
-          customer_email: user.email,
-          customer_name: user.name,
-          customer_phone: user.linkedPhone || "",
-          order_code: orderCode,
-          transfer_memo: memo,
-          items: cart,
-          delivery_method: delivery,
-          payment_method: "vietqr",
-          status: "pending_payment",
-          subtotal,
-          shipping_fee: shippingFee,
-          points_used: pointsUsed,
-          total,
-          created_at: serverTimestamp(),
-          updated_at: serverTimestamp(),
-        });
-        createdDocId = ref.id;
-      } catch (err) {
-        console.error("Create merch_order error:", err);
-        showToast("Không thể tạo đơn hàng trên Firestore. Vui lòng thử lại.");
-        return;
-      }
-    }
-
     setCartOpen(false);
-    clearCart();
-    openVietQR(orderCode, total, createdDocId);
+    if (!user) {
+      router.push("/tai-khoan");
+      showToast("Vui lòng đăng nhập trước khi tiến hành thanh toán.");
+      return;
+    }
+    router.push("/thanh-toan");
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/45 flex justify-end">
       <div className="bg-stonebg w-full max-w-md h-full flex flex-col shadow-2xl p-6">
         <div className="flex items-center justify-between pb-4 border-b border-forest/15">
-          <h3 className="font-grotesk font-bold text-xl">Giỏ hàng &amp; Thanh toán</h3>
+          <h3 className="font-grotesk font-bold text-xl">Giỏ hàng</h3>
           <button
             type="button"
             onClick={() => setCartOpen(false)}
@@ -97,7 +51,7 @@ export function CartDrawer() {
             cart.map((item, idx) => (
               <div
                 key={`${item.id}-${item.variant}`}
-                className="flex gap-3 p-3 rounded-2xl bg-white/80 border border-forest/5"
+                className="flex gap-3 p-3 rounded-2xl bg-white/85 border border-forest/5"
               >
                 <img
                   src={item.img}
@@ -115,22 +69,27 @@ export function CartDrawer() {
                   <div className="text-xs text-forest/60">
                     {item.variant} · {formatVND(item.price)}
                   </div>
-                  <div className="flex items-center gap-2 mt-1.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => changeQty(idx, -1)}
-                      className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10"
-                    >
-                      -
-                    </button>
-                    <span className="font-semibold w-5 text-center">{item.qty}</span>
-                    <button
-                      type="button"
-                      onClick={() => changeQty(idx, 1)}
-                      className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10"
-                    >
-                      +
-                    </button>
+                  <div className="flex items-center justify-between mt-1.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => changeQty(idx, -1)}
+                        className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10"
+                      >
+                        -
+                      </button>
+                      <span className="font-semibold w-5 text-center">{item.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() => changeQty(idx, 1)}
+                        className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="font-semibold text-forest">
+                      {formatVND(item.price * item.qty)}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -150,72 +109,21 @@ export function CartDrawer() {
         </div>
 
         <div className="pt-4 border-t border-forest/15 space-y-3 text-xs">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setDelivery("pickup")}
-              className={`flex-1 h-10 rounded-full font-semibold cursor-pointer transition ${
-                delivery === "pickup" ? "bg-forest text-stonebg" : "bg-white/70"
-              }`}
-            >
-              Tại quán (0đ)
-            </button>
-            <button
-              type="button"
-              onClick={() => setDelivery("ship")}
-              className={`flex-1 h-10 rounded-full font-semibold cursor-pointer transition ${
-                delivery === "ship" ? "bg-forest text-stonebg" : "bg-white/70"
-              }`}
-            >
-              Giao hàng (30k)
-            </button>
+          <div className="flex justify-between items-baseline text-sm">
+            <span className="text-forest/70">Tạm tính (chưa gồm ship &amp; điểm)</span>
+            <span className="font-grotesk font-bold text-xl text-terra">
+              {formatVND(subtotal)}
+            </span>
           </div>
-
-          <label className="flex items-center justify-between p-3 rounded-2xl bg-white/80 cursor-pointer">
-            <div>
-              <div className="font-semibold">Dùng điểm tích lũy (≤ 20%)</div>
-              <div className="text-[11px] text-forest/60">
-                {user
-                  ? `Có ${formatVND(user.points)} · Tối đa ${formatVND(maxPoints)}`
-                  : "Cần đăng nhập tài khoản"}
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              disabled={!user || subtotal === 0 || maxPoints === 0}
-              checked={user ? usePoints : false}
-              onChange={(e) => setUsePoints(e.target.checked)}
-              className="w-4 h-4 accent-terra"
-            />
-          </label>
-
-          <div className="space-y-1 text-sm">
-            <div className="flex justify-between text-forest/70">
-              <span>Tiền hàng</span>
-              <span>{formatVND(subtotal)}</span>
-            </div>
-            {pointsUsed > 0 && (
-              <div className="flex justify-between text-emerald-700 font-medium">
-                <span>Trừ điểm</span>
-                <span>-{formatVND(pointsUsed)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-forest/70">
-              <span>Phí ship</span>
-              <span>{formatVND(shippingFee)}</span>
-            </div>
-            <div className="flex justify-between font-grotesk font-bold text-xl pt-2 border-t border-forest/15">
-              <span>Tổng cộng</span>
-              <span className="text-terra">{formatVND(total)}</span>
-            </div>
-          </div>
-
+          <p className="text-[11px] text-forest/55">
+            Bạn sẽ chọn hình thức nhận hàng, địa chỉ và điểm tích lũy (≤ 20%) ở bước thanh toán.
+          </p>
           <button
             type="button"
-            onClick={handleCheckout}
-            className="btn-sheen w-full h-12 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition"
+            onClick={handleGoCheckout}
+            className="btn-sheen w-full h-12 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
           >
-            Thanh toán VietQR
+            Tiến hành thanh toán <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>
