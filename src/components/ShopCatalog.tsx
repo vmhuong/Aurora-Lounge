@@ -85,11 +85,16 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
                   type="button"
                   onClick={() => toggleWishlist(p.id, p.name)}
                   aria-label={isWishlisted(p.id) ? `Bỏ yêu thích ${p.name}` : `Yêu thích ${p.name}`}
-                  className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full glass-bar flex items-center justify-center cursor-pointer transition hover:scale-105"
+                  title={isWishlisted(p.id) ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+                  className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full glass-bar flex items-center justify-center cursor-pointer transition-all duration-200 hover:scale-110 hover:bg-white hover:shadow-md hover:text-terra ${
+                    isWishlisted(p.id)
+                      ? "opacity-100 text-terra heart-pop"
+                      : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:translate-y-1 md:group-hover:translate-y-0 text-forest/70"
+                  }`}
                 >
                   <Heart
-                    className={`w-4 h-4 transition ${
-                      isWishlisted(p.id) ? "fill-terra text-terra" : "text-forest/70"
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      isWishlisted(p.id) ? "fill-terra text-terra scale-105" : "group-hover:scale-105"
                     }`}
                   />
                 </button>

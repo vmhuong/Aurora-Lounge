@@ -141,13 +141,14 @@ export function ProductDetailClient({
               type="button"
               onClick={() => toggleWishlist(product.id, product.name)}
               aria-label={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
-              className={`w-12 h-12 rounded-sm border cursor-pointer transition flex items-center justify-center shrink-0 ${
+              title={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+              className={`w-12 h-12 rounded-sm border cursor-pointer transition-all duration-200 flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 ${
                 liked
-                  ? "border-terra bg-terra/10 text-terra"
-                  : "border-forest/15 hover:border-terra text-forest/70"
+                  ? "border-terra bg-terra/10 text-terra heart-pop"
+                  : "border-forest/15 hover:border-terra hover:bg-terra/5 hover:text-terra text-forest/70"
               }`}
             >
-              <Heart className={`w-5 h-5 ${liked ? "fill-terra" : ""}`} />
+              <Heart className={`w-5 h-5 transition-transform duration-200 ${liked ? "fill-terra scale-110" : ""}`} />
             </button>
           </div>
 

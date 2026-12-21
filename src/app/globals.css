@@ -135,6 +135,17 @@ body {
   transform: translateY(-2px);
 }
 
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.28); }
+  70% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.heart-pop {
+  animation: heartPop 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .marquee-track { animation: none; }
   .reveal { opacity: 1 !important; transform: none !important; }
