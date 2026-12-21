@@ -51,12 +51,12 @@ export function CartDrawer() {
             cart.map((item, idx) => (
               <div
                 key={`${item.id}-${item.variant}`}
-                className="flex gap-3 p-3 rounded-2xl bg-white/85 border border-forest/5"
+                className="flex gap-3 p-3 rounded-sm bg-white/85 border border-forest/5"
               >
                 <img
                   src={item.img}
                   alt={item.name}
-                  className="w-16 h-16 rounded-xl object-cover shrink-0"
+                  className="w-16 h-16 rounded-sm object-cover shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                   <Link
@@ -100,7 +100,7 @@ export function CartDrawer() {
               <Link
                 href="/mer"
                 onClick={() => setCartOpen(false)}
-                className="inline-block px-5 py-2 rounded-full bg-forest text-stonebg font-semibold"
+                className="inline-block px-5 py-2 rounded-sm bg-forest text-stonebg font-semibold"
               >
                 Khám phá Merchandise
               </Link>
@@ -121,7 +121,7 @@ export function CartDrawer() {
           <button
             type="button"
             onClick={handleGoCheckout}
-            className="btn-sheen w-full h-12 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
+            className="btn-sheen w-full h-12 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
           >
             Tiến hành thanh toán <ArrowRight className="w-4 h-4" />
           </button>

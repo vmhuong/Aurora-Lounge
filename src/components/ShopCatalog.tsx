@@ -32,13 +32,13 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
             Objects <span className="font-serif italic font-normal text-terra">store</span>
           </h1>
         </div>
-        <div className="flex flex-wrap gap-1.5 bg-forest/5 p-1 rounded-full">
+        <div className="flex flex-wrap gap-1 bg-forest/5 p-1 rounded-sm">
           {CATS.map((c) => (
             <button
               key={c.key}
               type="button"
               onClick={() => setCat(c.key)}
-              className={`h-9 px-4 rounded-full text-xs font-semibold cursor-pointer transition ${
+              className={`h-9 px-4 rounded-sm text-xs font-semibold cursor-pointer transition ${
                 cat === c.key ? "bg-forest text-stonebg" : "text-forest/70 hover:text-forest"
               }`}
             >
@@ -49,7 +49,7 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
       </div>
 
       {list.length === 0 ? (
-        <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-14 text-center space-y-3">
+        <div className="rounded-md bg-white/75 border border-forest/10 p-14 text-center space-y-3">
           <div className="font-grotesk font-semibold text-lg text-forest">
             Chưa có sản phẩm nào trong mục này
           </div>
@@ -59,7 +59,7 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
           <button
             type="button"
             onClick={() => setCat("all")}
-            className="px-5 py-2 rounded-full bg-forest text-stonebg text-xs font-semibold cursor-pointer"
+            className="px-5 py-2 rounded-sm bg-forest text-stonebg text-xs font-semibold cursor-pointer"
           >
             Xem tất cả sản phẩm
           </button>
@@ -69,11 +69,11 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
           {list.map((p) => (
             <article
               key={p.id}
-              className="bg-white/80 rounded-[1.5rem] p-2.5 border border-forest/10 card-lift group"
+              className="bg-white/80 rounded-sm p-2.5 border border-forest/10 card-lift group"
             >
               <Link
                 href={`/mer/${p.slug}`}
-                className="relative aspect-[4/3] rounded-[1.1rem] overflow-hidden bg-stonebg block"
+                className="relative aspect-[4/3] rounded-sm overflow-hidden bg-stonebg block"
               >
                 {p.img && (
                   <img

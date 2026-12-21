@@ -133,14 +133,14 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
 
   if (!order) {
     return (
-      <div className="max-w-lg mx-auto bg-white/85 rounded-[2rem] p-10 text-center border border-forest/10 space-y-4">
+      <div className="max-w-lg mx-auto bg-white/85 rounded-md p-10 text-center border border-forest/10 space-y-4">
         <h1 className="font-grotesk font-bold text-2xl">Không tìm thấy đơn #{orderCode}</h1>
         <p className="text-sm text-forest/70">
           Vui lòng kiểm tra lại mã đơn hoặc mở mục Đơn Mer trong trang Tài khoản.
         </p>
         <Link
           href="/tai-khoan"
-          className="inline-flex h-11 px-6 rounded-full bg-forest text-stonebg text-xs font-semibold items-center"
+          className="inline-flex h-11 px-6 rounded-sm bg-forest text-stonebg text-xs font-semibold items-center"
         >
           Về trang Tài khoản
         </Link>
@@ -190,7 +190,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
         </div>
         <Link
           href="/tai-khoan"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-forest/15 hover:border-forest text-xs font-semibold transition"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-forest/15 hover:border-forest text-xs font-semibold transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Tất cả đơn hàng
         </Link>
@@ -198,14 +198,14 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
 
       {/* Visual Stepper */}
       {order.status === "cancelled" ? (
-        <div className="p-5 rounded-[1.75rem] bg-red-50 border border-red-200 flex items-center gap-3 text-sm text-red-800">
+        <div className="p-5 rounded-sm bg-red-50 border border-red-200 flex items-center gap-3 text-sm text-red-800">
           <XCircle className="w-6 h-6 shrink-0" />
           <div>
             <strong>Đơn hàng đã bị hủy.</strong> Nếu cần đặt lại, bạn có thể chọn sản phẩm tại cửa hàng Merchandise.
           </div>
         </div>
       ) : (
-        <div className="bg-white/85 rounded-[2rem] p-5 md:p-6 border border-forest/10 overflow-x-auto">
+        <div className="bg-white/85 rounded-md p-5 md:p-6 border border-forest/10 overflow-x-auto">
           <div className="flex items-center justify-between min-w-[520px] gap-2">
             {STEPS.map((st, idx) => {
               const active = idx <= stepIndex;
@@ -235,7 +235,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
 
       <div className="grid lg:grid-cols-12 gap-7 items-start">
         {/* Left: VietQR Payment Card or Paid Confirmation */}
-        <div className="lg:col-span-5 bg-white/90 rounded-[2rem] p-6 border border-forest/10 shadow-lg text-center space-y-4">
+        <div className="lg:col-span-5 bg-white/90 rounded-md p-6 border border-forest/10 shadow-lg text-center space-y-4">
           {order.status === "pending_payment" ? (
             <>
               <div className="text-[11px] font-mono uppercase tracking-widest text-terra">
@@ -246,19 +246,19 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
                 </strong>
               </div>
               <h2 className="font-grotesk font-bold text-2xl">Quét mã VietQR</h2>
-              <div className="mx-auto w-56 rounded-2xl bg-white border border-forest/15 p-2 shadow-sm">
-                <img src={qrUrl} alt={`VietQR ${order.order_code}`} className="w-full h-auto rounded-xl" />
+              <div className="mx-auto w-56 rounded-sm bg-white border border-forest/15 p-2 shadow-sm">
+                <img src={qrUrl} alt={`VietQR ${order.order_code}`} className="w-full h-auto rounded-sm" />
               </div>
               <a
                 href={qrUrl}
                 download={`VietQR-${order.order_code}.png`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-stonebg hover:bg-forest/10 text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-sm bg-stonebg hover:bg-forest/10 text-xs font-semibold transition"
               >
                 <Download className="w-3.5 h-3.5" /> Tải mã QR
               </a>
-              <div className="bg-stonebg rounded-2xl p-4 text-xs text-left space-y-2">
+              <div className="bg-stonebg rounded-sm p-4 text-xs text-left space-y-2">
                 <div className="flex justify-between">
                   <span className="text-forest/60">Ngân hàng</span>
                   <span className="font-semibold">{bankConfig.bankName}</span>
@@ -297,7 +297,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
               <button
                 type="button"
                 onClick={() => setCancelModal(true)}
-                className="w-full h-11 rounded-full border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
+                className="w-full h-11 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
               >
                 Hủy đơn hàng
               </button>
@@ -307,7 +307,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
               <p>Đơn hàng đã hủy — không cần chuyển khoản.</p>
               <Link
                 href="/mer"
-                className="inline-flex h-10 px-6 rounded-full bg-forest text-stonebg font-semibold items-center"
+                className="inline-flex h-10 px-6 rounded-sm bg-forest text-stonebg font-semibold items-center"
               >
                 Mua lại sản phẩm
               </Link>
@@ -325,7 +325,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
                 <button
                   type="button"
                   onClick={() => setCancelModal(true)}
-                  className="px-5 py-2 rounded-full border border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold cursor-pointer"
+                  className="px-5 py-2 rounded-sm border border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold cursor-pointer"
                 >
                   Yêu cầu hủy đơn
                 </button>
@@ -335,7 +335,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
         </div>
 
         {/* Right: Order Items & Receiver Info */}
-        <div className="lg:col-span-7 bg-white/85 rounded-[2rem] p-6 md:p-7 border border-forest/10 space-y-5 text-xs">
+        <div className="lg:col-span-7 bg-white/85 rounded-md p-6 md:p-7 border border-forest/10 space-y-5 text-xs">
           <div>
             <h2 className="font-grotesk font-bold text-lg text-forest mb-2">
               Thông tin nhận hàng
@@ -395,7 +395,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
       {/* Cancel Reason Dialog */}
       {cancelModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-stonebg rounded-[2rem] w-full max-w-md p-6 shadow-2xl space-y-4 relative">
+          <div className="bg-stonebg rounded-md w-full max-w-md p-6 shadow-2xl space-y-4 relative">
             <button
               type="button"
               onClick={() => setCancelModal(false)}
@@ -411,7 +411,7 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
               {CANCEL_REASONS.map((r) => (
                 <label
                   key={r}
-                  className="flex items-center gap-2.5 p-3 rounded-xl bg-white/85 border border-forest/10 cursor-pointer"
+                  className="flex items-center gap-2.5 p-3 rounded-sm bg-white/85 border border-forest/10 cursor-pointer"
                 >
                   <input
                     type="radio"
@@ -428,14 +428,14 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
               <button
                 type="button"
                 onClick={() => setCancelModal(false)}
-                className="flex-1 h-11 rounded-full bg-white border border-forest/15 text-xs font-semibold cursor-pointer"
+                className="flex-1 h-11 rounded-sm bg-white border border-forest/15 text-xs font-semibold cursor-pointer"
               >
                 Quay lại
               </button>
               <button
                 type="button"
                 onClick={handleConfirmCancel}
-                className="flex-1 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                className="flex-1 h-11 rounded-sm bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
               >
                 Xác nhận hủy
               </button>

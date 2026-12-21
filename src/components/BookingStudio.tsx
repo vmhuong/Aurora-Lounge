@@ -258,7 +258,7 @@ export function BookingStudio({
               Chọn vị trí của bạn
             </h1>
           </div>
-          <div className="flex gap-1.5 bg-forest/5 p-1 rounded-full">
+          <div className="flex gap-1 bg-forest/5 p-1 rounded-sm">
             {(["A", "B", "C"] as ZoneKey[]).map((k) => (
               <button
                 key={k}
@@ -267,7 +267,7 @@ export function BookingStudio({
                   setZoneKey(k);
                   setSelected(null);
                 }}
-                className={`h-9 px-4 rounded-full text-xs font-semibold cursor-pointer transition ${
+                className={`h-9 px-4 rounded-sm text-xs font-semibold cursor-pointer transition ${
                   zoneKey === k ? "bg-forest text-stonebg" : "text-forest/70 hover:text-forest"
                 }`}
               >
@@ -277,7 +277,7 @@ export function BookingStudio({
           </div>
         </div>
 
-        <div className="relative aspect-[4/3] rounded-[2rem] overflow-hidden bg-[#222423] shadow-xl">
+        <div className="relative aspect-[4/3] rounded-md overflow-hidden bg-[#222423] shadow-xl">
           <img src={zone.img} alt={zone.name} className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/5 pointer-events-none" />
           <div className="absolute inset-0">
@@ -334,7 +334,7 @@ export function BookingStudio({
         </div>
       </div>
 
-      <div className="lg:col-span-4 bg-white/85 backdrop-blur rounded-[2rem] p-6 md:p-7 border border-forest/10 shadow-lg space-y-4">
+      <div className="lg:col-span-4 bg-white/85 backdrop-blur rounded-md p-6 md:p-7 border border-forest/10 shadow-lg space-y-4">
         <div className="pb-4 border-b border-forest/10">
           <div className="text-[10px] font-mono uppercase tracking-widest text-terra">
             Bàn đang chọn
@@ -359,7 +359,7 @@ export function BookingStudio({
                 setDate(e.target.value);
                 setSelected(null);
               }}
-              className="w-full h-10 px-3 rounded-xl bg-stonebg border border-forest/15"
+              className="w-full h-10 px-3 rounded-sm bg-stonebg border border-forest/15"
             />
           </div>
           <div>
@@ -371,7 +371,7 @@ export function BookingStudio({
                 setTime(e.target.value);
                 setSelected(null);
               }}
-              className="w-full h-10 px-3 rounded-xl bg-stonebg border border-forest/15"
+              className="w-full h-10 px-3 rounded-sm bg-stonebg border border-forest/15"
             />
           </div>
         </div>
@@ -392,7 +392,7 @@ export function BookingStudio({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Họ và tên *"
-            className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+            className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
           />
           <input
             required
@@ -400,7 +400,7 @@ export function BookingStudio({
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Số điện thoại *"
-            className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 font-mono focus:outline-none focus:ring-2 focus:ring-terra"
+            className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 font-mono focus:outline-none focus:ring-2 focus:ring-terra"
           />
           <input
             type="number"
@@ -409,14 +409,14 @@ export function BookingStudio({
             value={guests}
             onChange={(e) => setGuests(Number(e.target.value))}
             placeholder="Số khách"
-            className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15"
+            className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15"
           />
 
           <div className="flex flex-wrap gap-1.5">
             {["Sinh nhật", "Kỷ niệm", "Ghế trẻ em"].map((occ) => (
               <label
                 key={occ}
-                className="px-3 py-1.5 rounded-full bg-stonebg border border-forest/15 cursor-pointer"
+                className="px-3 py-1.5 rounded-sm bg-stonebg border border-forest/15 cursor-pointer"
               >
                 <input
                   type="checkbox"
@@ -434,13 +434,13 @@ export function BookingStudio({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Ghi chú thêm..."
-            className="w-full p-3 rounded-xl bg-stonebg border border-forest/15 resize-none"
+            className="w-full p-3 rounded-sm bg-stonebg border border-forest/15 resize-none"
           />
 
           {turnstileSiteKey ? (
             <div id="aurora-turnstile-widget" className="min-h-[65px] flex justify-center" />
           ) : (
-            <div className="px-3 py-2 rounded-xl bg-stonebg flex items-center justify-between text-[11px] text-forest/70">
+            <div className="px-3 py-2 rounded-sm bg-stonebg flex items-center justify-between text-[11px] text-forest/70">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" /> Chống spam 4 lớp (Cooldown 3p · Max 2 đơn)
               </span>
@@ -451,14 +451,14 @@ export function BookingStudio({
           <button
             type="submit"
             disabled={submitting}
-            className="btn-sheen w-full h-12 rounded-full bg-terra hover:bg-terradark text-white font-semibold text-sm cursor-pointer transition disabled:opacity-60"
+            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white font-semibold text-sm cursor-pointer transition disabled:opacity-60"
           >
             {submitting ? "Đang gửi..." : "Gửi yêu cầu xác nhận"}
           </button>
         </form>
 
         {result && (
-          <div className="p-3.5 rounded-2xl bg-forest text-stonebg text-xs space-y-1">
+          <div className="p-3.5 rounded-sm bg-forest text-stonebg text-xs space-y-1">
             <div className="font-semibold">{result.code} · Chờ quán gọi xác nhận</div>
             <div>
               {result.table} · {result.time}

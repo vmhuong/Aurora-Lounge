@@ -90,7 +90,7 @@ export default async function ProductDetailPage({
         </nav>
         <Link
           href="/mer"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-forest/15 hover:border-forest font-semibold transition"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-forest/15 hover:border-forest font-semibold transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Quay lại cửa hàng
         </Link>

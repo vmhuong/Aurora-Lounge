@@ -430,7 +430,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       {toast && (
         <div
           role="status"
-          className="fixed top-24 left-1/2 -translate-x-1/2 z-[70] px-5 py-2.5 rounded-full glass-dark text-stonebg text-xs font-semibold shadow-2xl"
+          className="fixed top-24 left-1/2 -translate-x-1/2 z-[70] px-5 py-2.5 rounded-sm glass-dark text-stonebg text-xs font-semibold shadow-2xl"
         >
           {toast}
         </div>
@@ -438,7 +438,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       {qrModal && (
         <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-stonebg rounded-[2rem] w-full max-w-md p-6 md:p-7 shadow-2xl relative text-center space-y-3.5">
+          <div className="bg-stonebg rounded-md w-full max-w-md p-6 md:p-7 shadow-2xl relative text-center space-y-3.5">
             <button
               type="button"
               onClick={() => setQrModal(null)}
@@ -460,7 +460,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setQrModal(null)}
-                  className="w-full h-11 rounded-full bg-forest text-stonebg text-xs font-semibold cursor-pointer"
+                  className="w-full h-11 rounded-sm bg-forest text-stonebg text-xs font-semibold cursor-pointer"
                 >
                   Đóng
                 </button>
@@ -473,14 +473,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   {String(qrModal.seconds % 60).padStart(2, "0")}
                 </p>
                 <h3 className="font-grotesk font-bold text-2xl">Quét mã VietQR</h3>
-                <div className="mx-auto w-56 rounded-2xl bg-white border border-forest/15 p-2 shadow-sm">
+                <div className="mx-auto w-56 rounded-sm bg-white border border-forest/15 p-2 shadow-sm">
                   <img
                     src={qrUrl}
                     alt={`VietQR ${qrModal.code}`}
-                    className="w-full h-auto rounded-xl"
+                    className="w-full h-auto rounded-sm"
                   />
                 </div>
-                <div className="bg-white/85 rounded-2xl p-3.5 text-xs text-left space-y-1.5 border border-forest/10">
+                <div className="bg-white/85 rounded-sm p-3.5 text-xs text-left space-y-1.5 border border-forest/10">
                   <div className="flex justify-between">
                     <span className="text-forest/60">Ngân hàng</span>
                     <span className="font-semibold">{bankConfig.bankName}</span>
@@ -516,7 +516,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={handleCancelFromQr}
-                  className="w-full h-11 rounded-full border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
+                  className="w-full h-11 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
                 >
                   Hủy đơn hàng
                 </button>

@@ -63,14 +63,14 @@ export function CheckoutClient() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto bg-white/85 rounded-[2rem] p-10 text-center border border-forest/10 space-y-4">
+      <div className="max-w-lg mx-auto bg-white/85 rounded-md p-10 text-center border border-forest/10 space-y-4">
         <h1 className="font-grotesk font-bold text-2xl">Cần đăng nhập để đặt hàng</h1>
         <p className="text-sm text-forest/70">
           Vui lòng đăng nhập bằng Google hoặc Email để đặt Merchandise và theo dõi đơn hàng.
         </p>
         <Link
           href="/tai-khoan"
-          className="inline-flex h-11 px-7 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold items-center transition"
+          className="inline-flex h-11 px-7 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold items-center transition"
         >
           Đi tới trang Tài khoản →
         </Link>
@@ -80,12 +80,12 @@ export function CheckoutClient() {
 
   if (!cart.length) {
     return (
-      <div className="max-w-lg mx-auto bg-white/85 rounded-[2rem] p-10 text-center border border-forest/10 space-y-4">
+      <div className="max-w-lg mx-auto bg-white/85 rounded-md p-10 text-center border border-forest/10 space-y-4">
         <h1 className="font-grotesk font-bold text-2xl">Giỏ hàng đang trống</h1>
         <p className="text-sm text-forest/70">Hãy thêm sản phẩm vào giỏ trước khi thanh toán.</p>
         <Link
           href="/mer"
-          className="inline-flex h-11 px-7 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold items-center transition"
+          className="inline-flex h-11 px-7 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold items-center transition"
         >
           Khám phá cửa hàng Mer →
         </Link>
@@ -198,21 +198,21 @@ export function CheckoutClient() {
         </div>
         <Link
           href="/mer"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-forest/15 hover:border-forest text-xs font-semibold transition"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-forest/15 hover:border-forest text-xs font-semibold transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Tiếp tục chọn món
         </Link>
       </div>
 
       {stockError && (
-        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+        <div className="p-4 rounded-sm bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
           {stockError}
         </div>
       )}
 
       <form onSubmit={handlePlaceOrder} className="grid lg:grid-cols-12 gap-7 items-start">
         {/* Left: Receiver & Delivery Form */}
-        <div className="lg:col-span-7 bg-white/85 rounded-[2rem] p-6 md:p-8 border border-forest/10 space-y-6 text-xs">
+        <div className="lg:col-span-7 bg-white/85 rounded-md p-6 md:p-8 border border-forest/10 space-y-6 text-xs">
           <div className="space-y-3">
             <h2 className="font-grotesk font-bold text-lg text-forest">
               1. Hình thức nhận hàng
@@ -221,7 +221,7 @@ export function CheckoutClient() {
               <button
                 type="button"
                 onClick={() => setDelivery("pickup")}
-                className={`p-4 rounded-2xl border-2 text-left cursor-pointer transition flex items-start gap-3 ${
+                className={`p-4 rounded-sm border-2 text-left cursor-pointer transition flex items-start gap-3 ${
                   delivery === "pickup"
                     ? "border-forest bg-forest text-stonebg"
                     : "border-forest/10 bg-stonebg/60 hover:border-forest/30"
@@ -236,7 +236,7 @@ export function CheckoutClient() {
               <button
                 type="button"
                 onClick={() => setDelivery("ship")}
-                className={`p-4 rounded-2xl border-2 text-left cursor-pointer transition flex items-start gap-3 ${
+                className={`p-4 rounded-sm border-2 text-left cursor-pointer transition flex items-start gap-3 ${
                   delivery === "ship"
                     ? "border-forest bg-forest text-stonebg"
                     : "border-forest/10 bg-stonebg/60 hover:border-forest/30"
@@ -263,7 +263,7 @@ export function CheckoutClient() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Nguyễn Minh Anh"
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
               <div>
@@ -274,7 +274,7 @@ export function CheckoutClient() {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0912 345 678"
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 font-mono focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 font-mono focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
             </div>
@@ -285,7 +285,7 @@ export function CheckoutClient() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="ban@email.com"
-                className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
               />
             </div>
 
@@ -298,7 +298,7 @@ export function CheckoutClient() {
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/TP..."
-                  className="w-full p-3.5 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full p-3.5 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
             ) : (
@@ -307,7 +307,7 @@ export function CheckoutClient() {
                 <select
                   value={pickupSlot}
                   onChange={(e) => setPickupSlot(e.target.value)}
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 font-medium"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 font-medium"
                 >
                   <option>Hôm nay · 16:00 – 18:00</option>
                   <option>Hôm nay · 18:00 – 21:00</option>
@@ -323,14 +323,14 @@ export function CheckoutClient() {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="VD: Gói làm quà tặng, giao giờ hành chính..."
-                className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15"
+                className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15"
               />
             </div>
           </div>
         </div>
 
         {/* Right: Order Summary & Points */}
-        <div className="lg:col-span-5 bg-white/85 rounded-[2rem] p-6 md:p-7 border border-forest/10 shadow-lg space-y-5 text-xs">
+        <div className="lg:col-span-5 bg-white/85 rounded-md p-6 md:p-7 border border-forest/10 shadow-lg space-y-5 text-xs">
           <h2 className="font-grotesk font-bold text-lg text-forest">
             3. Tóm tắt đơn hàng ({cart.reduce((s, c) => s + c.qty, 0)} SP)
           </h2>
@@ -344,7 +344,7 @@ export function CheckoutClient() {
                 <img
                   src={item.img}
                   alt={item.name}
-                  className="w-12 h-12 rounded-xl object-cover shrink-0"
+                  className="w-12 h-12 rounded-sm object-cover shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold text-forest truncate">{item.name}</div>
@@ -360,7 +360,7 @@ export function CheckoutClient() {
           </div>
 
           {/* Points Picker (<= 20% subtotal) */}
-          <div className="p-4 rounded-2xl bg-stonebg space-y-2.5">
+          <div className="p-4 rounded-sm bg-stonebg space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="font-semibold flex items-center gap-1.5">
                 <Coins className="w-4 h-4 text-terra" /> Dùng điểm tích lũy (≤ 20%)
@@ -381,7 +381,7 @@ export function CheckoutClient() {
                 <button
                   type="button"
                   onClick={() => setPointsToUse(clampedPoints === maxPoints ? 0 : maxPoints)}
-                  className="px-3 py-1 rounded-full bg-forest text-stonebg font-semibold cursor-pointer shrink-0"
+                  className="px-3 py-1 rounded-sm bg-forest text-stonebg font-semibold cursor-pointer shrink-0"
                 >
                   {clampedPoints === maxPoints ? "Bỏ dùng" : `Tối đa`}
                 </button>
@@ -427,7 +427,7 @@ export function CheckoutClient() {
           <button
             type="submit"
             disabled={submitting}
-            className="btn-sheen w-full h-12 rounded-full bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
           >
             {submitting ? "Đang kiểm tra kho & tạo đơn..." : "Đặt hàng & Lấy mã VietQR →"}
           </button>

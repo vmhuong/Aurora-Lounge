@@ -66,7 +66,7 @@ export function Footer() {
         <a
           href={`tel:${HOTLINE_NUMBER}`}
           aria-label="Gọi hotline Aurora"
-          className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-forest hover:bg-terra hover:text-white transition"
+          className="w-11 h-11 rounded-sm glass-bar flex items-center justify-center text-forest hover:bg-terra hover:text-white transition"
         >
           <Phone className="w-4 h-4" />
         </a>

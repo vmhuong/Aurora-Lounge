@@ -20,7 +20,7 @@ export function HeroLiveMap() {
     : `/dat-ban?zone=${zoneKey}`;
 
   return (
-    <div className="relative flex-1 min-h-[440px] rounded-[2rem] overflow-hidden bg-[#222423] shadow-2xl group">
+    <div className="relative flex-1 min-h-[440px] rounded-md overflow-hidden bg-[#222423] shadow-2xl group">
       <img
         src={zone.img}
         alt={zone.name}
@@ -71,7 +71,7 @@ export function HeroLiveMap() {
       </div>
 
       {/* Selected Table Preview Bar */}
-      <div className="absolute bottom-5 left-5 right-5 glass-bar rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="absolute bottom-5 left-5 right-5 glass-bar rounded-sm p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[10px] font-mono uppercase tracking-widest text-forest/60">
             Đang chọn trên mặt bằng 3D
@@ -84,7 +84,7 @@ export function HeroLiveMap() {
         </div>
         <Link
           href={bookingHref}
-          className="h-10 px-5 rounded-full bg-terra hover:bg-terradark text-white text-xs font-semibold inline-flex items-center transition"
+          className="h-10 px-5 rounded-sm bg-terra hover:bg-terradark text-white text-xs font-semibold inline-flex items-center transition"
         >
           Đặt góc này →
         </Link>

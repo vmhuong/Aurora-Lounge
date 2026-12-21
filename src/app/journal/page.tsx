@@ -28,7 +28,7 @@ export default async function JournalPage() {
         </h1>
 
         {events.length === 0 ? (
-          <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-12 text-center space-y-3">
+          <div className="rounded-md bg-white/75 border border-forest/10 p-12 text-center space-y-3">
             <Calendar className="w-8 h-8 text-terra mx-auto opacity-80" />
             <p className="font-grotesk font-semibold text-lg text-forest">
               Lịch sự kiện tháng mới đang được cập nhật
@@ -38,7 +38,7 @@ export default async function JournalPage() {
             </p>
             <Link
               href="/dat-ban"
-              className="inline-flex h-10 px-6 rounded-full bg-forest text-stonebg text-xs font-semibold items-center"
+              className="inline-flex h-10 px-6 rounded-sm bg-forest text-stonebg text-xs font-semibold items-center"
             >
               Đặt bàn ghé quán
             </Link>
@@ -48,9 +48,9 @@ export default async function JournalPage() {
             {events.map((ev) => (
               <article
                 key={ev.slug}
-                className="group bg-white/75 rounded-[1.6rem] p-3 border border-forest/10 card-lift"
+                className="group bg-white/75 rounded-sm p-3 border border-forest/10 card-lift"
               >
-                <div className="aspect-[4/3] rounded-[1.2rem] overflow-hidden bg-forest">
+                <div className="aspect-[4/3] rounded-sm overflow-hidden bg-forest">
                   {ev.img && (
                     <img
                       src={ev.img}
@@ -81,7 +81,7 @@ export default async function JournalPage() {
           Chuyện <span className="font-serif italic font-normal text-terra">về Aurora</span>
         </h2>
         {stories.length === 0 ? (
-          <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-12 text-center space-y-3">
+          <div className="rounded-md bg-white/75 border border-forest/10 p-12 text-center space-y-3">
             <Coffee className="w-8 h-8 text-terra mx-auto opacity-80" />
             <p className="font-grotesk font-semibold text-lg text-forest">
               Những câu chuyện mới đang được biên tập
@@ -93,9 +93,9 @@ export default async function JournalPage() {
             {stories.map((story) => (
               <article
                 key={story.id}
-                className="bg-white/75 rounded-[1.75rem] p-3 border border-forest/10 card-lift flex flex-col sm:flex-row gap-4"
+                className="bg-white/75 rounded-sm p-3 border border-forest/10 card-lift flex flex-col sm:flex-row gap-4"
               >
-                <div className="sm:w-44 aspect-[4/3] sm:aspect-square rounded-[1.25rem] overflow-hidden bg-forest shrink-0">
+                <div className="sm:w-44 aspect-[4/3] sm:aspect-square rounded-sm overflow-hidden bg-forest shrink-0">
                   {story.img && (
                     <img
                       src={story.img}

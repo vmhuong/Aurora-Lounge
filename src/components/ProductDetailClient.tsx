@@ -35,7 +35,7 @@ export function ProductDetailClient({
                 key={`${src}-${i}`}
                 type="button"
                 onClick={() => setImgIdx(i)}
-                className={`aspect-square flex-1 sm:flex-none sm:w-20 rounded-xl overflow-hidden border-2 cursor-pointer transition ${
+                className={`aspect-square flex-1 sm:flex-none sm:w-20 rounded-sm overflow-hidden border-2 cursor-pointer transition ${
                   i === imgIdx
                     ? "border-terra shadow-md"
                     : "border-transparent opacity-65 hover:opacity-100"
@@ -50,16 +50,16 @@ export function ProductDetailClient({
             ))}
           </div>
 
-          <div className="relative flex-1 w-full aspect-[4/3] rounded-[2rem] overflow-hidden bg-forest shadow-xl">
+          <div className="relative flex-1 w-full aspect-[4/3] rounded-md overflow-hidden bg-forest shadow-xl">
             <img
               src={product.gallery[imgIdx] || product.img}
               alt={product.name}
               className="w-full h-full object-cover"
             />
-            <span className="absolute top-4 left-4 glass-dark text-stonebg text-[10px] font-mono px-3 py-1 rounded-full">
+            <span className="absolute top-4 left-4 glass-dark text-stonebg text-[10px] font-mono px-3 py-1 rounded-sm">
               NO. {product.num} · {product.catLabel}
             </span>
-            <span className="absolute bottom-4 right-4 glass-bar text-forest text-xs font-semibold px-3 py-1 rounded-full inline-flex items-center gap-1.5">
+            <span className="absolute bottom-4 right-4 glass-bar text-forest text-xs font-semibold px-3 py-1 rounded-sm inline-flex items-center gap-1.5">
               <Star className="w-3.5 h-3.5 fill-ochre text-ochre" />
               {product.rating} ({product.reviews.length} đánh giá)
             </span>
@@ -67,7 +67,7 @@ export function ProductDetailClient({
         </div>
 
         {/* Right: Buy box */}
-        <div className="lg:col-span-5 bg-white/85 backdrop-blur rounded-[2rem] p-7 md:p-8 border border-forest/10 shadow-lg space-y-6">
+        <div className="lg:col-span-5 bg-white/85 backdrop-blur rounded-md p-7 md:p-8 border border-forest/10 shadow-lg space-y-6">
           <div>
             <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-widest">
               <span className="text-terra">{product.catLabel}</span>
@@ -99,7 +99,7 @@ export function ProductDetailClient({
                   key={v}
                   type="button"
                   onClick={() => setVariant(v)}
-                  className={`px-4 py-2 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition ${
                     v === variant
                       ? "bg-forest text-stonebg shadow-sm"
                       : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
@@ -132,7 +132,7 @@ export function ProductDetailClient({
             <button
               type="button"
               onClick={() => handleAdd(false)}
-              className="flex-1 h-12 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
+              className="flex-1 h-12 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" /> Thêm vào giỏ
             </button>
@@ -141,7 +141,7 @@ export function ProductDetailClient({
           <button
             type="button"
             onClick={() => handleAdd(true)}
-            className="btn-sheen w-full h-12 rounded-full bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition"
+            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition"
           >
             Mua ngay · Thanh toán VietQR
           </button>
@@ -175,7 +175,7 @@ export function ProductDetailClient({
           </h2>
           <p className="text-sm text-forest/75 leading-relaxed">{product.story}</p>
         </div>
-        <div className="lg:col-span-7 bg-white/80 rounded-[1.75rem] border border-forest/10 divide-y divide-forest/10 overflow-hidden">
+        <div className="lg:col-span-7 bg-white/80 rounded-sm border border-forest/10 divide-y divide-forest/10 overflow-hidden">
           {product.specs.map(([k, v]) => (
             <div
               key={k}
@@ -189,7 +189,7 @@ export function ProductDetailClient({
       </div>
 
       <div className="mt-14 pt-12 border-t border-forest/10 grid lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-4 bg-forest text-stonebg rounded-[2rem] p-7 space-y-4">
+        <div className="lg:col-span-4 bg-forest text-stonebg rounded-md p-7 space-y-4">
           <div className="text-[11px] font-mono uppercase tracking-widest text-ochre">
             Đánh giá đã xác minh
           </div>
@@ -206,7 +206,7 @@ export function ProductDetailClient({
           </p>
           <Link
             href="/tai-khoan"
-            className="w-full h-11 rounded-full bg-terra hover:bg-terradark text-white text-xs font-semibold inline-flex items-center justify-center transition"
+            className="w-full h-11 rounded-sm bg-terra hover:bg-terradark text-white text-xs font-semibold inline-flex items-center justify-center transition"
           >
             Xem đơn hàng để đánh giá
           </Link>
@@ -216,7 +216,7 @@ export function ProductDetailClient({
           {product.reviews.map((r) => (
             <article
               key={r.id}
-              className="bg-white/80 rounded-[1.5rem] p-5 border border-forest/10 space-y-2"
+              className="bg-white/80 rounded-sm p-5 border border-forest/10 space-y-2"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
@@ -262,11 +262,11 @@ export function ProductDetailClient({
           {related.map((rp) => (
             <article
               key={rp.id}
-              className="bg-white/80 rounded-[1.25rem] p-2 border border-forest/10 card-lift group"
+              className="bg-white/80 rounded-sm p-2 border border-forest/10 card-lift group"
             >
               <Link
                 href={`/mer/${rp.slug}`}
-                className="aspect-[4/3] rounded-[0.9rem] overflow-hidden bg-stonebg block"
+                className="aspect-[4/3] rounded-sm overflow-hidden bg-stonebg block"
               >
                 <img
                   src={rp.img}

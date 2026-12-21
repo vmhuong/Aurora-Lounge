@@ -362,7 +362,7 @@ export function AccountClient() {
 
   if (!user) {
     return (
-      <div className="grid md:grid-cols-12 rounded-[2.5rem] overflow-hidden shadow-2xl border border-forest/10 max-w-4xl mx-auto">
+      <div className="grid md:grid-cols-12 rounded-md overflow-hidden shadow-2xl border border-forest/10 max-w-4xl mx-auto">
         <div className="md:col-span-5 bg-forest text-stonebg p-8 md:p-10 flex flex-col justify-between gap-8">
           <div>
             <p className="text-[11px] font-mono uppercase tracking-[0.26em] text-ochre">
@@ -428,7 +428,7 @@ export function AccountClient() {
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   placeholder="ban@email.com"
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
               <div>
@@ -449,13 +449,13 @@ export function AccountClient() {
                   value={loginPw}
                   onChange={(e) => setLoginPw(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
               <button
                 type="submit"
                 disabled={busy}
-                className="btn-sheen w-full h-11 rounded-full bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+                className="btn-sheen w-full h-11 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition disabled:opacity-60"
               >
                 {busy ? "Đang xử lý..." : "Đăng nhập bằng Email"}
               </button>
@@ -470,7 +470,7 @@ export function AccountClient() {
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
                   placeholder="Nguyễn Minh Anh"
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
               <div>
@@ -481,7 +481,7 @@ export function AccountClient() {
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
                   placeholder="ban@email.com"
-                  className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                 />
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
@@ -494,7 +494,7 @@ export function AccountClient() {
                     value={regPw}
                     onChange={(e) => setRegPw(e.target.value)}
                     placeholder="Tối thiểu 6 ký tự"
-                    className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                    className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                   />
                 </div>
                 <div>
@@ -508,14 +508,14 @@ export function AccountClient() {
                     value={regPw2}
                     onChange={(e) => setRegPw2(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full h-11 px-4 rounded-xl bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                    className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
                   />
                 </div>
               </div>
               <button
                 type="submit"
                 disabled={busy}
-                className="btn-sheen w-full h-11 rounded-full bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+                className="btn-sheen w-full h-11 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
               >
                 {busy ? "Đang tạo..." : "Tạo tài khoản"}
               </button>
@@ -534,7 +534,7 @@ export function AccountClient() {
           <button
             type="button"
             onClick={loginWithGoogle}
-            className="w-full h-11 px-6 rounded-full bg-white hover:bg-stonebg border border-forest/20 text-forest text-xs font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
+            className="w-full h-11 px-6 rounded-sm bg-white hover:bg-stonebg border border-forest/20 text-forest text-xs font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
           >
             <Mail className="w-4 h-4 text-terra" /> Tiếp tục với Google
           </button>
@@ -546,7 +546,7 @@ export function AccountClient() {
   return (
     <div className="grid lg:grid-cols-12 gap-7 items-start">
       <aside className="lg:col-span-4 space-y-5">
-        <div className="bg-forest text-stonebg rounded-[2rem] p-7 flex flex-col justify-between min-h-[240px]">
+        <div className="bg-forest text-stonebg rounded-md p-7 flex flex-col justify-between min-h-[240px]">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono uppercase text-ochre">Aurora Member</span>
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
@@ -570,7 +570,7 @@ export function AccountClient() {
           </div>
         </div>
 
-        <div className="bg-white/85 rounded-[1.75rem] p-2.5 border border-forest/10 text-xs font-semibold space-y-1">
+        <div className="bg-white/85 rounded-sm p-2.5 border border-forest/10 text-xs font-semibold space-y-1">
           {[
             { key: "link", label: "Liên kết SĐT tại quán" },
             { key: "dine", label: `Lịch sử thưởng thức (${dineOrders.length})` },
@@ -580,7 +580,7 @@ export function AccountClient() {
               key={t.key}
               type="button"
               onClick={() => setTab(t.key as "link" | "dine" | "merch")}
-              className={`w-full text-left px-4 py-3 rounded-2xl cursor-pointer transition ${
+              className={`w-full text-left px-4 py-3 rounded-sm cursor-pointer transition ${
                 tab === t.key ? "bg-forest text-stonebg" : "hover:bg-forest/5"
               }`}
             >
@@ -590,16 +590,16 @@ export function AccountClient() {
           <button
             type="button"
             onClick={logout}
-            className="w-full text-left px-4 py-3 rounded-2xl text-red-700 hover:bg-red-50 cursor-pointer"
+            className="w-full text-left px-4 py-3 rounded-sm text-red-700 hover:bg-red-50 cursor-pointer"
           >
             Đăng xuất
           </button>
         </div>
       </aside>
 
-      <div className="lg:col-span-8 bg-white/85 rounded-[2rem] p-7 border border-forest/10 space-y-5">
+      <div className="lg:col-span-8 bg-white/85 rounded-md p-7 border border-forest/10 space-y-5">
         {!user.emailVerified && (
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
               <div className="font-bold text-amber-900">Chưa xác minh email</div>
               <div className="text-amber-800">
@@ -641,7 +641,7 @@ export function AccountClient() {
               Liên kết SĐT tích điểm (Phương án C)
             </h2>
             {pendingLink ? (
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="space-y-1">
                   <div className="text-sm font-semibold text-amber-900">
                     Chờ quầy duyệt: {pendingLink.phone}
@@ -653,13 +653,13 @@ export function AccountClient() {
                 <button
                   type="button"
                   onClick={handleCancelLinkRequest}
-                  className="px-4 py-2 rounded-full border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition shrink-0"
+                  className="px-4 py-2 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition shrink-0"
                 >
                   Hủy yêu cầu
                 </button>
               </div>
             ) : user.linkedPhone ? (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+              <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-semibold text-emerald-900">
                     Đã liên kết: {user.linkedPhone}
@@ -671,7 +671,7 @@ export function AccountClient() {
                 <BadgeCheck className="w-5 h-5 text-emerald-700 shrink-0" />
               </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-stonebg text-xs text-forest/75">
+              <div className="p-4 rounded-sm bg-stonebg text-xs text-forest/75">
                 Bạn chưa liên kết số điện thoại tích điểm tại quán. Hãy xác minh email ở khung trên (nếu chưa), sau đó nhập SĐT để gửi yêu cầu cho thu ngân duyệt (0đ phí SMS).
               </div>
             )}
@@ -687,20 +687,20 @@ export function AccountClient() {
                       if (otpToken) setOtpToken(null);
                     }}
                     placeholder="Nhập SĐT muốn liên kết..."
-                    className="flex-1 h-11 px-3.5 rounded-xl bg-stonebg border border-forest/15 font-mono text-xs"
+                    className="flex-1 h-11 px-3.5 rounded-sm bg-stonebg border border-forest/15 font-mono text-xs"
                   />
                   <button
                     type="button"
                     disabled={otpBusy}
                     onClick={handleSendPhoneOtp}
-                    className="h-11 px-6 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                    className="h-11 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
                   >
                     {otpBusy && !otpToken ? "Đang gửi..." : otpToken ? "Gửi lại OTP" : "Gửi mã OTP về Email"}
                   </button>
                 </div>
 
                 {otpToken && (
-                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3 text-xs">
+                  <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 space-y-3 text-xs">
                     <div className="text-emerald-900">
                       Mã OTP 6 số đã được gửi tới <strong>{user.email}</strong> (có hiệu lực 10 phút). Nhập mã bên dưới để hoàn tất gửi yêu cầu:
                     </div>
@@ -712,13 +712,13 @@ export function AccountClient() {
                         value={otpInput}
                         onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
                         placeholder="Nhập 6 số OTP..."
-                        className="flex-1 h-11 px-4 rounded-xl bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
+                        className="flex-1 h-11 px-4 rounded-sm bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
                       />
                       <button
                         type="button"
                         disabled={otpBusy}
                         onClick={handleVerifyOtpAndSubmitLink}
-                        className="h-11 px-6 rounded-full bg-terra hover:bg-terradark text-white text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                        className="h-11 px-6 rounded-sm bg-terra hover:bg-terradark text-white text-xs font-semibold cursor-pointer transition disabled:opacity-50"
                       >
                         {otpBusy ? "Đang xác thực..." : "Xác nhận OTP & Gửi yêu cầu"}
                       </button>
@@ -727,7 +727,7 @@ export function AccountClient() {
                 )}
 
                 {otpError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                  <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-xs text-red-700">
                     {otpError}
                   </div>
                 )}
@@ -753,7 +753,7 @@ export function AccountClient() {
               dineOrders.map((o) => (
                 <div
                   key={o.id}
-                  className="p-4 rounded-2xl bg-stonebg flex justify-between text-xs"
+                  className="p-4 rounded-sm bg-stonebg flex justify-between text-xs"
                 >
                   <div>
                     <strong className="text-sm">
@@ -783,7 +783,7 @@ export function AccountClient() {
                 return (
                   <div
                     key={o.id}
-                    className="p-4 rounded-2xl bg-stonebg space-y-2.5 text-xs"
+                    className="p-4 rounded-sm bg-stonebg space-y-2.5 text-xs"
                   >
                     <div className="flex justify-between">
                       <span>
@@ -801,7 +801,7 @@ export function AccountClient() {
                     <div className="flex flex-wrap justify-end gap-2">
                       <Link
                         href={`/don-hang/${encodeURIComponent(o.order_code)}`}
-                        className="px-4 py-1.5 rounded-full bg-white border border-forest/15 hover:border-forest text-forest font-semibold transition"
+                        className="px-4 py-1.5 rounded-sm bg-white border border-forest/15 hover:border-forest text-forest font-semibold transition"
                       >
                         {o.status === "pending_payment" ? "Xem QR / Thanh toán" : "Theo dõi đơn"}
                       </Link>
@@ -809,7 +809,7 @@ export function AccountClient() {
                         <button
                           type="button"
                           onClick={() => handleCancelOrder(o)}
-                          className={`px-4 py-1.5 rounded-full font-semibold cursor-pointer transition ${
+                          className={`px-4 py-1.5 rounded-sm font-semibold cursor-pointer transition ${
                             o.status === "paid"
                               ? "border border-amber-300 text-amber-800 hover:bg-amber-50"
                               : "border border-red-300 text-red-700 hover:bg-red-50"
@@ -829,7 +829,7 @@ export function AccountClient() {
                               variant: firstItem.variant,
                             })
                           }
-                          className="px-4 py-1.5 rounded-full bg-terra hover:bg-terradark text-white font-semibold cursor-pointer transition"
+                          className="px-4 py-1.5 rounded-sm bg-terra hover:bg-terradark text-white font-semibold cursor-pointer transition"
                         >
                           Viết đánh giá
                         </button>
@@ -848,7 +848,7 @@ export function AccountClient() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitReview}
-            className="bg-stonebg rounded-[2rem] w-full max-w-md p-7 shadow-2xl relative space-y-4"
+            className="bg-stonebg rounded-md w-full max-w-md p-7 shadow-2xl relative space-y-4"
           >
             <button
               type="button"
@@ -883,11 +883,11 @@ export function AccountClient() {
               value={reviewText}
               onChange={(e) => setReviewText(e.target.value)}
               placeholder="Cảm nhận thực tế của bạn..."
-              className="w-full p-3.5 rounded-2xl bg-white/85 border border-forest/15 text-xs"
+              className="w-full p-3.5 rounded-sm bg-white/85 border border-forest/15 text-xs"
             />
             <button
               type="submit"
-              className="w-full h-11 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
+              className="w-full h-11 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
             >
               Gửi đánh giá (chờ duyệt)
             </button>

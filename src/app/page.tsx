@@ -49,13 +49,13 @@ export default async function HomePage() {
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/dat-ban"
-                className="btn-sheen h-12 px-6 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold tracking-wide transition inline-flex items-center gap-2"
+                className="btn-sheen h-12 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold tracking-wide transition inline-flex items-center gap-2"
               >
                 Mở sơ đồ 3 tầng <ArrowUpRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/mer"
-                className="h-12 px-6 rounded-full border border-forest/25 hover:border-forest text-xs font-semibold transition inline-flex items-center"
+                className="h-12 px-6 rounded-sm border border-forest/25 hover:border-forest text-xs font-semibold transition inline-flex items-center"
               >
                 Xem cửa hàng Mer
               </Link>
@@ -109,7 +109,7 @@ export default async function HomePage() {
         <div className="grid lg:grid-cols-12 gap-10 lg:gap-14 items-center">
           <div className="lg:col-span-6 reveal">
             <div className="grid grid-cols-12 gap-4 items-end">
-              <div className="col-span-7 aspect-[4/5] rounded-[2rem] overflow-hidden bg-forest shadow-xl group">
+              <div className="col-span-7 aspect-[4/5] rounded-md overflow-hidden bg-forest shadow-xl group">
                 <img
                   src="https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1000&q=85"
                   alt="Pha chế thủ công tại Aurora Coffee"
@@ -117,14 +117,14 @@ export default async function HomePage() {
                 />
               </div>
               <div className="col-span-5 space-y-4">
-                <div className="aspect-square rounded-[1.75rem] overflow-hidden bg-forest shadow-lg group">
+                <div className="aspect-square rounded-sm overflow-hidden bg-forest shadow-lg group">
                   <img
                     src="https://images.unsplash.com/photo-1517256064527-09c73fc73e38?auto=format&fit=crop&w=800&q=85"
                     alt="Không gian cà phê ấm cúng Aurora"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
                   />
                 </div>
-                <div className="bg-forest text-stonebg rounded-[1.5rem] p-5 float-soft shadow-xl">
+                <div className="bg-forest text-stonebg rounded-sm p-5 float-soft shadow-xl">
                   <div className="font-grotesk font-bold text-3xl text-ochre">4.9★</div>
                   <div className="text-[11px] text-stonebg/75 mt-1 leading-snug">
                     Không gian cà phê &amp; lounge được yêu thích tại Quận 1
@@ -147,21 +147,21 @@ export default async function HomePage() {
               <strong>đúng góc ngồi hợp tâm trạng</strong>. Chúng tôi kết hợp hạt Arabica rang mộc từ Cầu Đất, đồ gốm nung thủ công và ánh sáng tự nhiên thay đổi theo từng khung giờ trong ngày.
             </p>
             <div className="grid sm:grid-cols-3 gap-4 pt-2">
-              <div className="p-4 rounded-2xl bg-white/75 border border-forest/10 card-lift">
+              <div className="p-4 rounded-sm bg-white/75 border border-forest/10 card-lift">
                 <Coffee className="w-5 h-5 text-terra mb-2.5" />
                 <div className="font-grotesk font-semibold text-sm">Rang mới mỗi tuần</div>
                 <div className="text-xs text-forest/65 mt-1 leading-relaxed">
                   100% trái chín Cầu Đất, giữ trọn hậu vị ngọt thanh.
                 </div>
               </div>
-              <div className="p-4 rounded-2xl bg-white/75 border border-forest/10 card-lift">
+              <div className="p-4 rounded-sm bg-white/75 border border-forest/10 card-lift">
                 <Sun className="w-5 h-5 text-terra mb-2.5" />
                 <div className="font-grotesk font-semibold text-sm">Ánh sáng tự nhiên</div>
                 <div className="text-xs text-forest/65 mt-1 leading-relaxed">
                   3 tầng với 3 nhịp năng lượng: yên tĩnh, view phố, sân thượng.
                 </div>
               </div>
-              <div className="p-4 rounded-2xl bg-white/75 border border-forest/10 card-lift">
+              <div className="p-4 rounded-sm bg-white/75 border border-forest/10 card-lift">
                 <Music className="w-5 h-5 text-terra mb-2.5" />
                 <div className="font-grotesk font-semibold text-sm">Acoustic cuối tuần</div>
                 <div className="text-xs text-forest/65 mt-1 leading-relaxed">
@@ -172,13 +172,13 @@ export default async function HomePage() {
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
                 href="/dat-ban"
-                className="btn-sheen h-11 px-6 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold inline-flex items-center transition"
+                className="btn-sheen h-11 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold inline-flex items-center transition"
               >
                 Giữ chỗ ngay hôm nay
               </Link>
               <Link
                 href="/journal"
-                className="h-11 px-6 rounded-full border border-forest/20 hover:border-forest text-xs font-semibold inline-flex items-center transition"
+                className="h-11 px-6 rounded-sm border border-forest/20 hover:border-forest text-xs font-semibold inline-flex items-center transition"
               >
                 Khám phá Journal
               </Link>
@@ -208,8 +208,8 @@ export default async function HomePage() {
               </Link>
             </div>
 
-            <article className="grid lg:grid-cols-12 gap-6 lg:gap-10 items-center bg-white/80 rounded-[2rem] p-4 md:p-6 border border-forest/10 card-lift reveal mb-6">
-              <div className="lg:col-span-7 aspect-[16/10] rounded-[1.5rem] overflow-hidden bg-forest group">
+            <article className="grid lg:grid-cols-12 gap-6 lg:gap-10 items-center bg-white/80 rounded-md p-4 md:p-6 border border-forest/10 card-lift reveal mb-6">
+              <div className="lg:col-span-7 aspect-[16/10] rounded-sm overflow-hidden bg-forest group">
                 {featuredStory.img && (
                   <img
                     src={featuredStory.img}
@@ -244,9 +244,9 @@ export default async function HomePage() {
                 {secondaryStories.map((story, idx) => (
                   <article
                     key={story.id}
-                    className={`bg-white/80 rounded-[1.75rem] p-3 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)} group`}
+                    className={`bg-white/80 rounded-sm p-3 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)} group`}
                   >
-                    <div className="aspect-[4/3] rounded-[1.25rem] overflow-hidden bg-forest">
+                    <div className="aspect-[4/3] rounded-sm overflow-hidden bg-forest">
                       {story.img && (
                         <img
                           src={story.img}
@@ -298,9 +298,9 @@ export default async function HomePage() {
               <Link
                 key={p.id}
                 href={`/mer/${p.slug}`}
-                className={`bg-white/80 rounded-[1.5rem] p-2.5 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 3)} group block`}
+                className={`bg-white/80 rounded-sm p-2.5 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 3)} group block`}
               >
-                <div className="relative aspect-[4/3] rounded-[1.1rem] overflow-hidden bg-stonebg">
+                <div className="relative aspect-[4/3] rounded-sm overflow-hidden bg-stonebg">
                   {p.img && (
                     <img
                       src={p.img}
@@ -346,9 +346,9 @@ export default async function HomePage() {
             {featuredEvents.map((ev, idx) => (
               <article
                 key={ev.slug}
-                className={`group bg-white/65 rounded-[1.6rem] p-2.5 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)}`}
+                className={`group bg-white/65 rounded-sm p-2.5 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)}`}
               >
-                <div className="aspect-[4/3] rounded-[1.2rem] overflow-hidden bg-forest">
+                <div className="aspect-[4/3] rounded-sm overflow-hidden bg-forest">
                   {ev.img && (
                     <img
                       src={ev.img}
@@ -398,7 +398,7 @@ export default async function HomePage() {
           ].map((item) => (
             <div
               key={item.name}
-              className="bg-white/75 rounded-[1.5rem] p-5 border border-forest/10 card-lift text-xs space-y-3"
+              className="bg-white/75 rounded-sm p-5 border border-forest/10 card-lift text-xs space-y-3"
             >
               <div className="flex gap-0.5 text-ochre">
                 {[1, 2, 3, 4, 5].map((s) => (
@@ -413,7 +413,7 @@ export default async function HomePage() {
           ))}
         </div>
 
-        <div className="relative rounded-[2.5rem] overflow-hidden bg-forest text-stonebg p-8 md:p-14 reveal shadow-2xl">
+        <div className="relative rounded-md overflow-hidden bg-forest text-stonebg p-8 md:p-14 reveal shadow-2xl">
           <img
             src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1500&q=80"
             alt="Ghé Aurora Coffee & Lounge"
@@ -436,13 +436,13 @@ export default async function HomePage() {
             <div className="flex flex-wrap gap-3 shrink-0">
               <Link
                 href="/dat-ban"
-                className="btn-sheen h-12 px-7 rounded-full bg-terra hover:bg-terradark text-white text-sm font-semibold inline-flex items-center transition"
+                className="btn-sheen h-12 px-7 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold inline-flex items-center transition"
               >
                 Đặt bàn trực quan →
               </Link>
               <a
                 href={`tel:${HOTLINE_NUMBER}`}
-                className="h-12 px-6 rounded-full border border-stonebg/30 hover:bg-stonebg/10 text-stonebg text-sm font-semibold inline-flex items-center gap-2 transition"
+                className="h-12 px-6 rounded-sm border border-stonebg/30 hover:bg-stonebg/10 text-stonebg text-sm font-semibold inline-flex items-center gap-2 transition"
               >
                 <Phone className="w-4 h-4" /> Gọi quán
               </a>
