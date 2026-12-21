@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Plus, Star } from "lucide-react";
+import { Heart, Plus, Star } from "lucide-react";
 import type { MerchProduct } from "@/lib/types";
 import { formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
@@ -16,7 +16,7 @@ const CATS = [
 
 export function ShopCatalog({ products }: { products: MerchProduct[] }) {
   const [cat, setCat] = useState<(typeof CATS)[number]["key"]>("all");
-  const { addToCart } = useApp();
+  const { addToCart, toggleWishlist, isWishlisted } = useApp();
 
   const list =
     cat === "all" ? products : products.filter((p) => p.cat === cat);
@@ -71,18 +71,29 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
               key={p.id}
               className="bg-white/80 rounded-sm p-2.5 border border-forest/10 card-lift group"
             >
-              <Link
-                href={`/mer/${p.slug}`}
-                className="relative aspect-[4/3] rounded-sm overflow-hidden bg-stonebg block"
-              >
-                {p.img && (
-                  <img
-                    src={p.img}
-                    alt={p.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+              <div className="relative aspect-[4/3] rounded-sm overflow-hidden bg-stonebg">
+                <Link href={`/mer/${p.slug}`} className="block w-full h-full">
+                  {p.img && (
+                    <img
+                      src={p.img}
+                      alt={p.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                    />
+                  )}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => toggleWishlist(p.id, p.name)}
+                  aria-label={isWishlisted(p.id) ? `Bỏ yêu thích ${p.name}` : `Yêu thích ${p.name}`}
+                  className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full glass-bar flex items-center justify-center cursor-pointer transition hover:scale-105"
+                >
+                  <Heart
+                    className={`w-4 h-4 transition ${
+                      isWishlisted(p.id) ? "fill-terra text-terra" : "text-forest/70"
+                    }`}
                   />
-                )}
-              </Link>
+                </button>
+              </div>
               <div className="px-1.5 pt-3 pb-1 flex items-end justify-between gap-2">
                 <div className="min-w-0">
                   <Link

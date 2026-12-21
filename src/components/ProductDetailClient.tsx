@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Coins, Plus, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
+import { Coins, Heart, Plus, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
 import type { MerchProduct } from "@/lib/types";
 import { formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
@@ -14,7 +14,8 @@ export function ProductDetailClient({
   product: MerchProduct;
   related: MerchProduct[];
 }) {
-  const { addToCart, setCartOpen } = useApp();
+  const { addToCart, setCartOpen, toggleWishlist, isWishlisted } = useApp();
+  const liked = isWishlisted(product.id);
   const [imgIdx, setImgIdx] = useState(0);
   const [variant, setVariant] = useState(product.variants[0]);
   const [qty, setQty] = useState(1);
@@ -135,6 +136,18 @@ export function ProductDetailClient({
               className="flex-1 h-12 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" /> Thêm vào giỏ
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleWishlist(product.id, product.name)}
+              aria-label={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+              className={`w-12 h-12 rounded-sm border cursor-pointer transition flex items-center justify-center shrink-0 ${
+                liked
+                  ? "border-terra bg-terra/10 text-terra"
+                  : "border-forest/15 hover:border-terra text-forest/70"
+              }`}
+            >
+              <Heart className={`w-5 h-5 ${liked ? "fill-terra" : ""}`} />
             </button>
           </div>
 

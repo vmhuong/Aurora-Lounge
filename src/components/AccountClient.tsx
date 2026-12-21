@@ -2,7 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BadgeCheck, Coins, Mail, MailCheck, ShieldCheck, Star, X } from "lucide-react";
+import {
+  BadgeCheck,
+  Coins,
+  ExternalLink,
+  Heart,
+  Mail,
+  MailCheck,
+  MapPin,
+  Plus,
+  ShieldCheck,
+  Star,
+  X,
+} from "lucide-react";
+import { fetchMerchProducts } from "@/lib/firestore-data";
+import type { MerchProduct } from "@/lib/types";
 import {
   addDoc,
   collection,
@@ -36,6 +50,30 @@ interface DineOrderRow {
   itemsSummary: string;
 }
 
+interface BookingRow {
+  id: string;
+  booking_code?: string;
+  table_id?: string;
+  booking_time?: string;
+  booking_date?: string;
+  guest_count?: number;
+  guests?: number;
+  note?: string;
+  status: string;
+}
+
+const BOOKING_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
+  pending_confirm: { label: "Chờ xác nhận", cls: "text-amber-700" },
+  reserved: { label: "Đã xác nhận", cls: "text-emerald-700" },
+  checked_in: { label: "Đã nhận bàn", cls: "text-emerald-800" },
+  expired: { label: "Quá hạn", cls: "text-orange-700" },
+  cancelled: { label: "Đã hủy", cls: "text-red-600" },
+};
+
+const GOOGLE_MAPS_REVIEW_URL =
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_REVIEW_URL ||
+  "https://www.google.com/maps/search/?api=1&query=Aurora+Coffee+%26+Lounge+Quan+1+TP+HCM";
+
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   pending_payment: { label: "Chờ CK", cls: "text-amber-700" },
   paid: { label: "Đã thanh toán", cls: "text-emerald-700" },
@@ -58,11 +96,13 @@ export function AccountClient() {
     reloadUser,
     logout,
     showToast,
-    openVietQR,
+    wishlist,
+    toggleWishlist,
+    addToCart,
   } = useApp();
 
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [tab, setTab] = useState<"link" | "dine" | "merch">("link");
+  const [tab, setTab] = useState<"link" | "bookings" | "dine" | "merch" | "wishlist">("link");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [regName, setRegName] = useState("");
@@ -81,6 +121,8 @@ export function AccountClient() {
   } | null>(null);
   const [merchOrders, setMerchOrders] = useState<MerchOrderRow[]>([]);
   const [dineOrders, setDineOrders] = useState<DineOrderRow[]>([]);
+  const [myBookings, setMyBookings] = useState<BookingRow[]>([]);
+  const [allProducts, setAllProducts] = useState<MerchProduct[]>([]);
   const [reviewTarget, setReviewTarget] = useState<{
     orderId: string;
     productId: string;
@@ -168,6 +210,60 @@ export function AccountClient() {
     } catch {
       showToast("Không thể hủy yêu cầu lúc này.");
     }
+  };
+
+  // Load products for Wishlist tab
+  useEffect(() => {
+    if (tab !== "wishlist" || allProducts.length > 0) return;
+    fetchMerchProducts().then(setAllProducts).catch(() => {});
+  }, [tab, allProducts.length]);
+
+  // Realtime subscribe to user's bookings (by user_uid and/or linkedPhone)
+  useEffect(() => {
+    if (!db || !user) {
+      setMyBookings([]);
+      return;
+    }
+    const merged = new Map<string, BookingRow>();
+    const syncList = () => {
+      const list = Array.from(merged.values()).sort((a, b) =>
+        String(b.booking_time || b.booking_date || "").localeCompare(
+          String(a.booking_time || a.booking_date || "")
+        )
+      );
+      setMyBookings(list);
+    };
+    const unsubs: (() => void)[] = [];
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, "bookings"), where("user_uid", "==", user.uid)),
+        (snap) => {
+          snap.docs.forEach((d) => merged.set(d.id, { id: d.id, ...(d.data() as Omit<BookingRow, "id">) }));
+          syncList();
+        }
+      )
+    );
+    if (user.linkedPhone) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "bookings"), where("customer_phone", "==", user.linkedPhone)),
+          (snap) => {
+            snap.docs.forEach((d) => merged.set(d.id, { id: d.id, ...(d.data() as Omit<BookingRow, "id">) }));
+            syncList();
+          }
+        )
+      );
+    }
+    return () => unsubs.forEach((u) => u());
+  }, [user?.uid, user?.linkedPhone]);
+
+  const handleCancelBooking = async (bookingId: string) => {
+    if (!db || !confirm("Bạn chắc chắn muốn hủy lịch đặt bàn này?")) return;
+    await updateDoc(doc(db, "bookings", bookingId), {
+      status: "cancelled",
+      updated_at: serverTimestamp(),
+    });
+    showToast("Đã hủy lịch đặt bàn.");
   };
 
   // Load dine-in orders linked to POS phone
@@ -573,13 +669,15 @@ export function AccountClient() {
         <div className="bg-white/85 rounded-sm p-2.5 border border-forest/10 text-xs font-semibold space-y-1">
           {[
             { key: "link", label: "Liên kết SĐT tại quán" },
+            { key: "bookings", label: `Đặt bàn của tôi (${myBookings.length})` },
             { key: "dine", label: `Lịch sử thưởng thức (${dineOrders.length})` },
             { key: "merch", label: `Đơn Mer & Đánh giá (${merchOrders.length})` },
+            { key: "wishlist", label: `Sản phẩm yêu thích (${wishlist.length})` },
           ].map((t) => (
             <button
               key={t.key}
               type="button"
-              onClick={() => setTab(t.key as "link" | "dine" | "merch")}
+              onClick={() => setTab(t.key as "link" | "bookings" | "dine" | "merch" | "wishlist")}
               className={`w-full text-left px-4 py-3 rounded-sm cursor-pointer transition ${
                 tab === t.key ? "bg-forest text-stonebg" : "hover:bg-forest/5"
               }`}
@@ -765,6 +863,149 @@ export function AccountClient() {
                   <strong className="text-sm">{formatVND(o.total)}</strong>
                 </div>
               ))
+            )}
+          </div>
+        )}
+
+        {tab === "bookings" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-grotesk font-bold text-2xl">Đặt bàn của tôi</h2>
+              <Link
+                href="/dat-ban"
+                className="px-4 py-2 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold transition"
+              >
+                + Đặt bàn mới
+              </Link>
+            </div>
+
+            {myBookings.length === 0 ? (
+              <div className="p-8 rounded-sm bg-stonebg text-center text-xs text-forest/65 space-y-2">
+                <p>Bạn chưa có lịch đặt bàn nào.</p>
+                <Link href="/dat-ban" className="text-terra font-semibold underline">
+                  Chọn bàn trên sơ đồ 3D ngay →
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {myBookings.map((bk) => {
+                  const st = BOOKING_STATUS_LABEL[bk.status] || {
+                    label: bk.status,
+                    cls: "text-forest/70",
+                  };
+                  const timeDisplay = bk.booking_date
+                    ? `${bk.booking_date} · ${String(bk.booking_time || "").slice(0, 5)}`
+                    : String(bk.booking_time || "").replace("T", " ");
+                  return (
+                    <div
+                      key={bk.id}
+                      className="p-4 rounded-sm bg-stonebg space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <div>
+                          <strong className="text-sm">
+                            {bk.table_id ? `Bàn ${bk.table_id}` : "Nhờ quán xếp bàn"}
+                          </strong>{" "}
+                          · <span className={`font-semibold ${st.cls}`}>{st.label}</span>
+                        </div>
+                        <span className="font-mono text-forest/65">{timeDisplay}</span>
+                      </div>
+                      <div className="text-forest/70">
+                        {Number(bk.guest_count || bk.guests) || 2} khách
+                        {bk.note ? ` · Ghi chú: ${bk.note}` : ""}
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-2 pt-1">
+                        {(bk.status === "pending_confirm" || bk.status === "reserved") && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelBooking(bk.id)}
+                            className="px-3.5 py-1.5 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition"
+                          >
+                            Hủy đặt bàn
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Google Maps Review Prompt */}
+            <div className="p-4 rounded-sm bg-amber-50/80 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-terra shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-forest">
+                    Bạn đã từng ghé Aurora?
+                  </div>
+                  <div className="text-forest/70 mt-0.5">
+                    Chia sẻ cảm nhận trên Google Maps giúp quán phục vụ bạn tốt hơn mỗi ngày.
+                  </div>
+                </div>
+              </div>
+              <a
+                href={GOOGLE_MAPS_REVIEW_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-terra hover:bg-terradark text-white font-semibold shrink-0 transition"
+              >
+                Đánh giá Google Maps <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        )}
+
+        {tab === "wishlist" && (
+          <div className="space-y-4">
+            <h2 className="font-grotesk font-bold text-2xl">Sản phẩm yêu thích</h2>
+            {wishlist.length === 0 ? (
+              <div className="p-8 rounded-sm bg-stonebg text-center text-xs text-forest/65 space-y-2">
+                <Heart className="w-7 h-7 text-terra/60 mx-auto" />
+                <p>Bạn chưa lưu sản phẩm yêu thích nào.</p>
+                <Link href="/mer" className="text-terra font-semibold underline">
+                  Khám phá cửa hàng Merchandise →
+                </Link>
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {allProducts
+                  .filter((p) => wishlist.includes(p.id))
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-3 rounded-sm bg-stonebg border border-forest/10 flex gap-3 items-center text-xs"
+                    >
+                      <Link href={`/mer/${p.slug}`} className="w-16 h-16 rounded-sm overflow-hidden shrink-0 bg-white">
+                        {p.img && <img src={p.img} alt={p.name} className="w-full h-full object-cover" />}
+                      </Link>
+                      <div className="flex-1 min-w-0">
+                        <Link href={`/mer/${p.slug}`} className="font-grotesk font-semibold text-sm hover:text-terra truncate block">
+                          {p.name}
+                        </Link>
+                        <div className="text-terra font-semibold mt-0.5">{formatVND(p.price)}</div>
+                      </div>
+                      <div className="flex flex-col gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => addToCart(p)}
+                          aria-label={`Thêm ${p.name}`}
+                          className="w-8 h-8 rounded-full bg-forest hover:bg-terra text-stonebg flex items-center justify-center cursor-pointer transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleWishlist(p.id, p.name)}
+                          aria-label={`Bỏ yêu thích ${p.name}`}
+                          className="w-8 h-8 rounded-full bg-white border border-forest/10 text-terra flex items-center justify-center cursor-pointer hover:bg-red-50 transition"
+                        >
+                          <Heart className="w-3.5 h-3.5 fill-terra" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
             )}
           </div>
         )}

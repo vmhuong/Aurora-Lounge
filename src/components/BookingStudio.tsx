@@ -31,7 +31,7 @@ export function BookingStudio({
   initialZone?: ZoneKey;
   initialSpotId?: string;
 }) {
-  const { showToast } = useApp();
+  const { showToast, user } = useApp();
   const [zoneKey, setZoneKey] = useState<ZoneKey>(initialZone);
   const [selected, setSelected] = useState<TableSpot | null>(() => {
     if (!initialSpotId) return null;
@@ -91,6 +91,13 @@ export function BookingStudio({
     time: string;
     occ: string;
   } | null>(null);
+
+  // Auto-fill name & phone when user is logged in (still editable for booking on behalf of others)
+  useEffect(() => {
+    if (!user) return;
+    setName((prev) => prev || user.name || "");
+    setPhone((prev) => prev || user.linkedPhone || "");
+  }, [user]);
 
   // Realtime subscribe to Firestore bookings for the chosen date
   useEffect(() => {
@@ -216,6 +223,7 @@ export function BookingStudio({
       await addDoc(collection(db, "bookings"), {
         booking_code: code,
         source: "web2",
+        user_uid: user?.uid || "",
         table_id: selected ? selected.id : "",
         zone: zoneKey,
         customer_name: name.trim(),
@@ -394,6 +402,11 @@ export function BookingStudio({
             placeholder="Họ và tên *"
             className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
           />
+          {user && (
+            <p className="text-[10.5px] text-forest/55 -mt-1.5">
+              Đã điền sẵn từ tài khoản của bạn — có thể sửa nếu bạn đặt bàn hộ.
+            </p>
+          )}
           <input
             required
             type="tel"

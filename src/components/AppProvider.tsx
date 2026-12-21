@@ -65,6 +65,9 @@ interface AppContextValue {
   addToCart: (product: MerchProduct, variant?: string, qty?: number) => void;
   changeQty: (index: number, delta: number) => void;
   clearCart: () => void;
+  wishlist: string[];
+  toggleWishlist: (productId: string, productName?: string) => void;
+  isWishlisted: (productId: string) => boolean;
   subtotal: number;
   shippingFee: number;
   maxPoints: number;
@@ -94,6 +97,7 @@ export function useApp() {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<string[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [delivery, setDelivery] = useState<"pickup" | "ship">("pickup");
   const [usePoints, setUsePoints] = useState(false);
@@ -163,6 +167,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore storage errors
     }
   }, [cart]);
+
+  // Persist wishlist in localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("aurora_web2_wishlist");
+      if (saved) setWishlist(JSON.parse(saved));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("aurora_web2_wishlist", JSON.stringify(wishlist));
+    } catch {
+      // ignore
+    }
+  }, [wishlist]);
+
+  const toggleWishlist = useCallback(
+    (productId: string, productName?: string) => {
+      setWishlist((prev) => {
+        const exists = prev.includes(productId);
+        const next = exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+        showToast(
+          exists
+            ? `Đã bỏ yêu thích ${productName || "sản phẩm"}.`
+            : `Đã thêm ${productName || "sản phẩm"} vào Yêu thích!`
+        );
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const isWishlisted = useCallback(
+    (productId: string) => wishlist.includes(productId),
+    [wishlist]
+  );
 
   const loadMemberDoc = useCallback(async (fbUser: User) => {
     let linkedPhone: string | null = null;
@@ -406,6 +449,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addToCart,
         changeQty,
         clearCart,
+        wishlist,
+        toggleWishlist,
+        isWishlisted,
         subtotal,
         shippingFee,
         maxPoints,
