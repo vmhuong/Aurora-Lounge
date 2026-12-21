@@ -102,7 +102,7 @@ export function CheckoutClient() {
     if (delivery === "ship" && address.trim().length < 8) {
       return showToast("Vui lòng nhập địa chỉ giao hàng chi tiết.");
     }
-    if (!db) return showToast("Chưa kết nối Firestore.");
+    if (!db) return showToast("Hệ thống đang bảo trì tạm thời, vui lòng thử lại sau ít phút.");
 
     setSubmitting(true);
     try {

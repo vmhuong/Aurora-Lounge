@@ -181,7 +181,7 @@ export function BookingStudio({
     const tableLabel = selected ? `Bàn ${selected.id}` : "Nhờ quán xếp bàn";
 
     if (!db) {
-      showToast("Chưa kết nối Firestore.");
+      showToast("Hệ thống đang bảo trì tạm thời, vui lòng thử lại sau ít phút.");
       setSubmitting(false);
       return;
     }
@@ -252,7 +252,7 @@ export function BookingStudio({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-mono uppercase tracking-widest text-terra">
-              Reservation Studio · Realtime Firestore · Gap ≥ 3H
+              Đặt bàn trực quan · Cập nhật trực tiếp · Giãn cách 3 giờ
             </p>
             <h1 className="font-grotesk font-semibold text-4xl md:text-5xl tracking-tight mt-1">
               Chọn vị trí của bạn

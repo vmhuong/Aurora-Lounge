@@ -49,9 +49,20 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
       </div>
 
       {list.length === 0 ? (
-        <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-14 text-center text-sm text-forest/60">
-          Chưa có sản phẩm nào trong Firestore (<code>merch_products</code>). Hãy thêm sản phẩm từ{" "}
-          <strong>admin.html → Web 2 (Online) → Merchandise</strong>.
+        <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-14 text-center space-y-3">
+          <div className="font-grotesk font-semibold text-lg text-forest">
+            Chưa có sản phẩm nào trong mục này
+          </div>
+          <p className="text-xs text-forest/65">
+            Bộ sưu tập mới của Aurora đang được chuẩn bị — bạn có thể xem các danh mục khác.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCat("all")}
+            className="px-5 py-2 rounded-full bg-forest text-stonebg text-xs font-semibold cursor-pointer"
+          >
+            Xem tất cả sản phẩm
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Calendar, Coffee } from "lucide-react";
 import { fetchStoreEvents, fetchStoreStories } from "@/lib/firestore-data";
 
 export const revalidate = 60;
@@ -26,8 +28,20 @@ export default async function JournalPage() {
         </h1>
 
         {events.length === 0 ? (
-          <div className="rounded-[1.75rem] bg-white/75 border border-forest/10 p-10 text-center text-sm text-forest/60">
-            Chưa có sự kiện nào trên Firestore (<code>web2_events</code>).
+          <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-12 text-center space-y-3">
+            <Calendar className="w-8 h-8 text-terra mx-auto opacity-80" />
+            <p className="font-grotesk font-semibold text-lg text-forest">
+              Lịch sự kiện tháng mới đang được cập nhật
+            </p>
+            <p className="text-xs text-forest/65 max-w-sm mx-auto">
+              Hẹn gặp bạn tại các đêm Acoustic &amp; workshop pha chế sắp tới tại Aurora.
+            </p>
+            <Link
+              href="/dat-ban"
+              className="inline-flex h-10 px-6 rounded-full bg-forest text-stonebg text-xs font-semibold items-center"
+            >
+              Đặt bàn ghé quán
+            </Link>
           </div>
         ) : (
           <div className="grid md:grid-cols-3 gap-6">
@@ -67,8 +81,12 @@ export default async function JournalPage() {
           Chuyện <span className="font-serif italic font-normal text-terra">về Aurora</span>
         </h2>
         {stories.length === 0 ? (
-          <div className="rounded-[1.75rem] bg-white/75 border border-forest/10 p-10 text-center text-sm text-forest/60">
-            Chưa có bài viết nào trên Firestore (<code>web2_posts</code>).
+          <div className="rounded-[2rem] bg-white/75 border border-forest/10 p-12 text-center space-y-3">
+            <Coffee className="w-8 h-8 text-terra mx-auto opacity-80" />
+            <p className="font-grotesk font-semibold text-lg text-forest">
+              Những câu chuyện mới đang được biên tập
+            </p>
+            <p className="text-xs text-forest/65">Quay lại sau để đọc thêm hành trình cùng Aurora.</p>
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-6">

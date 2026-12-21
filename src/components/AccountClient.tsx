@@ -647,7 +647,7 @@ export function AccountClient() {
                     Chờ quầy duyệt: {pendingLink.phone}
                   </div>
                   <div className="text-amber-800">
-                    Mã đối chiếu: <strong>{pendingLink.code}</strong> — báo thu ngân hoặc Zalo OA để xác nhận trên <code>admin.html</code>.
+                    Mã đối chiếu: <strong>{pendingLink.code}</strong> — báo thu ngân hoặc Zalo OA để nhân viên xác nhận ngay.
                   </div>
                 </div>
                 <button
