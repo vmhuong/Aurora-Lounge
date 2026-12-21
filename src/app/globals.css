@@ -26,21 +26,21 @@ body {
   overflow-x: hidden;
 }
 
-/* Glass Pill Header (V6) */
+/* Glass Pill Header (V6) — tuned for 60fps GPU compositing */
 .glass-bar {
-  background: rgba(246, 244, 239, 0.8);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  background: rgba(246, 244, 239, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(22, 33, 28, 0.08);
-  box-shadow: 0 20px 50px rgba(22, 33, 28, 0.08);
+  box-shadow: 0 12px 32px rgba(22, 33, 28, 0.08);
 }
 
 .glass-dark {
-  background: rgba(22, 33, 28, 0.84);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(22, 33, 28, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(239, 236, 230, 0.16);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
 }
 
 .hotspot {
@@ -84,26 +84,27 @@ body {
 
 .reveal {
   opacity: 0;
-  transform: translateY(22px) scale(0.985);
-  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1), transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(12px);
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
 .reveal.is-visible {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translateY(0);
 }
 
-.reveal-delay-1 { transition-delay: 80ms; }
-.reveal-delay-2 { transition-delay: 160ms; }
-.reveal-delay-3 { transition-delay: 240ms; }
+.reveal-delay-1 { transition-delay: 50ms; }
+.reveal-delay-2 { transition-delay: 90ms; }
+.reveal-delay-3 { transition-delay: 130ms; }
 
 .card-lift {
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
 }
 
 .card-lift:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 22px 44px rgba(22, 33, 28, 0.12);
+  transform: translateY(-3px);
+  box-shadow: 0 16px 32px rgba(22, 33, 28, 0.1);
 }
 
 .btn-sheen {

@@ -8,7 +8,7 @@ import {
   fetchMerchProducts,
 } from "@/lib/firestore-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,

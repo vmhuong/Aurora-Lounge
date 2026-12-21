@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ShopCatalog } from "@/components/ShopCatalog";
 import { fetchMerchProducts } from "@/lib/firestore-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "Cửa hàng Merchandise",

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { fetchStoreEvents, fetchStoreStories } from "@/lib/firestore-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "Journal & Sự kiện",

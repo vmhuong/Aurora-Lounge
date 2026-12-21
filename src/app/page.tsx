@@ -4,7 +4,7 @@ import { HeroLiveMap } from "@/components/HeroLiveMap";
 import { fetchStoreEvents, fetchStoreStories } from "@/lib/firestore-data";
 import { HOTLINE_DISPLAY, HOTLINE_NUMBER, SITE_HOURS } from "@/lib/format";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function HomePage() {
   const [stories, events] = await Promise.all([
