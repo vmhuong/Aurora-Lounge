@@ -69,7 +69,11 @@ export function AccountClient() {
   const [regPw, setRegPw] = useState("");
   const [regPw2, setRegPw2] = useState("");
   const [linkPhone, setLinkPhone] = useState("");
-  const [pendingLink, setPendingLink] = useState<{ phone: string; code: string } | null>(null);
+  const [pendingLink, setPendingLink] = useState<{
+    id: string;
+    phone: string;
+    code: string;
+  } | null>(null);
   const [merchOrders, setMerchOrders] = useState<MerchOrderRow[]>([]);
   const [dineOrders, setDineOrders] = useState<DineOrderRow[]>([]);
   const [reviewTarget, setReviewTarget] = useState<{
@@ -123,7 +127,7 @@ export function AccountClient() {
     return () => unsub();
   }, [user?.uid]);
 
-  // Check existing pending phone_link_requests
+  // Check existing pending phone_link_requests + refresh profile when approved
   useEffect(() => {
     if (!db || !user) return;
     const q = query(
@@ -132,10 +136,13 @@ export function AccountClient() {
       where("status", "==", "pending_link")
     );
     const unsub = onSnapshot(q, (snap) => {
-      if (snap.empty) setPendingLink(null);
-      else {
-        const d = snap.docs[0].data();
+      if (snap.empty) {
+        setPendingLink(null);
+      } else {
+        const docSnap = snap.docs[0];
+        const d = docSnap.data();
         setPendingLink({
+          id: docSnap.id,
           phone: String(d.phone || ""),
           code: String(d.verification_code || ""),
         });
@@ -143,6 +150,20 @@ export function AccountClient() {
     });
     return () => unsub();
   }, [user?.uid]);
+
+  const handleCancelLinkRequest = async () => {
+    if (!db || !pendingLink) return;
+    try {
+      await updateDoc(doc(db, "phone_link_requests", pendingLink.id), {
+        status: "cancelled",
+        updated_at: serverTimestamp(),
+      });
+      setPendingLink(null);
+      showToast("Đã hủy yêu cầu liên kết SĐT.");
+    } catch {
+      showToast("Không thể hủy yêu cầu lúc này.");
+    }
+  };
 
   // Load dine-in orders linked to POS phone
   useEffect(() => {
@@ -210,9 +231,12 @@ export function AccountClient() {
   };
 
   const handleRequestLink = async () => {
+    if (!user?.emailVerified) {
+      return showToast("Vui lòng xác minh email trước khi gửi yêu cầu liên kết SĐT.");
+    }
     const phone = linkPhone.trim();
     if (!phone || phone.length < 9) return showToast("Vui lòng nhập SĐT hợp lệ (9–15 số).");
-    if (!user || !db) return;
+    if (!db) return;
     const code = String(Math.floor(100000 + Math.random() * 900000));
     try {
       await addDoc(collection(db, "phone_link_requests"), {
@@ -559,13 +583,22 @@ export function AccountClient() {
               Liên kết SĐT tích điểm (Phương án C)
             </h2>
             {pendingLink ? (
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs space-y-1">
-                <div className="text-sm font-semibold text-amber-900">
-                  Chờ quầy duyệt: {pendingLink.phone}
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-amber-900">
+                    Chờ quầy duyệt: {pendingLink.phone}
+                  </div>
+                  <div className="text-amber-800">
+                    Mã đối chiếu: <strong>{pendingLink.code}</strong> — báo thu ngân hoặc Zalo OA để xác nhận trên <code>admin.html</code>.
+                  </div>
                 </div>
-                <div className="text-amber-800">
-                  Mã đối chiếu: <strong>{pendingLink.code}</strong> — báo thu ngân hoặc Zalo OA để xác nhận trên <code>admin.html</code>.
-                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelLinkRequest}
+                  className="px-4 py-2 rounded-full border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition shrink-0"
+                >
+                  Hủy yêu cầu
+                </button>
               </div>
             ) : user.linkedPhone ? (
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
@@ -581,26 +614,34 @@ export function AccountClient() {
               </div>
             ) : (
               <div className="p-4 rounded-2xl bg-stonebg text-xs text-forest/75">
-                Bạn chưa liên kết số điện thoại tích điểm tại quán. Nhập SĐT bên dưới để gửi yêu cầu cho thu ngân duyệt (0đ phí SMS).
+                Bạn chưa liên kết số điện thoại tích điểm tại quán. Hãy xác minh email ở khung trên (nếu chưa), sau đó nhập SĐT để gửi yêu cầu cho thu ngân duyệt (0đ phí SMS).
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="tel"
-                value={linkPhone}
-                onChange={(e) => setLinkPhone(e.target.value)}
-                placeholder="Nhập SĐT muốn liên kết..."
-                className="flex-1 h-11 px-3.5 rounded-xl bg-stonebg border border-forest/15 font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleRequestLink}
-                className="h-11 px-6 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
-              >
-                Gửi yêu cầu
-              </button>
-            </div>
+            {!pendingLink && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="tel"
+                  value={linkPhone}
+                  onChange={(e) => setLinkPhone(e.target.value)}
+                  disabled={!user.emailVerified}
+                  placeholder={
+                    user.emailVerified
+                      ? "Nhập SĐT muốn liên kết..."
+                      : "Cần xác minh email trước khi liên kết SĐT"
+                  }
+                  className="flex-1 h-11 px-3.5 rounded-xl bg-stonebg border border-forest/15 font-mono text-xs disabled:opacity-60"
+                />
+                <button
+                  type="button"
+                  disabled={!user.emailVerified}
+                  onClick={handleRequestLink}
+                  className="h-11 px-6 rounded-full bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Gửi yêu cầu
+                </button>
+              </div>
+            )}
           </div>
         )}
 

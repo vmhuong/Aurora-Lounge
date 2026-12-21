@@ -13,12 +13,16 @@ import {
   type User,
 } from "firebase/auth";
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { auth, db, googleProvider } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
@@ -171,19 +175,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const data = snap.data();
           linkedPhone = typeof data.linked_phone === "string" ? data.linked_phone : null;
           points = typeof data.points_balance === "number" ? data.points_balance : 0;
-          // Refresh live points from POS customers/{phone} if linked
-          if (linkedPhone) {
-            try {
-              const custSnap = await getDoc(doc(db, "customers", linkedPhone));
-              if (custSnap.exists()) {
-                const c = custSnap.data();
-                if (typeof c.points === "number") points = c.points;
-                else if (typeof c.points_balance === "number") points = c.points_balance;
-              }
-            } catch {
-              // ignore customer read error
-            }
-          }
         } else {
           await setDoc(userRef, {
             displayName: fbUser.displayName || fbUser.email?.split("@")[0] || "Khách hàng",
@@ -192,6 +183,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             created_at: serverTimestamp(),
             updated_at: serverTimestamp(),
           });
+        }
+        // Also check approved phone_link_requests (works even when admin.html uses PIN auth)
+        if (!linkedPhone) {
+          try {
+            const approvedSnap = await getDocs(
+              query(
+                collection(db, "phone_link_requests"),
+                where("uid", "==", fbUser.uid),
+                where("status", "==", "approved")
+              )
+            );
+            if (!approvedSnap.empty) {
+              const reqData = approvedSnap.docs[0].data();
+              if (typeof reqData.phone === "string" && reqData.phone) {
+                linkedPhone = reqData.phone;
+              }
+              if (typeof reqData.points_balance === "number") {
+                points = reqData.points_balance;
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+        // Refresh live points from POS customers/{phone} if linked
+        if (linkedPhone) {
+          try {
+            const custSnap = await getDoc(doc(db, "customers", linkedPhone));
+            if (custSnap.exists()) {
+              const c = custSnap.data();
+              if (typeof c.points === "number") points = c.points;
+              else if (typeof c.points_balance === "number") points = c.points_balance;
+            }
+          } catch {
+            // ignore customer read error
+          }
         }
       } catch {
         // ignore rules/offline error
