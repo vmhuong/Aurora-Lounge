@@ -57,7 +57,7 @@ export function ProductDetailClient({
               className="w-full h-full object-cover"
             />
             <span className="absolute top-4 left-4 glass-dark text-stonebg text-[10px] font-mono px-3 py-1 rounded-sm">
-              NO. {product.num} · {product.catLabel}
+              {product.catLabel}
             </span>
             <span className="absolute bottom-4 right-4 glass-bar text-forest text-xs font-semibold px-3 py-1 rounded-sm inline-flex items-center gap-1.5">
               <Star className="w-3.5 h-3.5 fill-ochre text-ochre" />

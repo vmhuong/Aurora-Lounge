@@ -82,9 +82,6 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                   />
                 )}
-                <span className="absolute top-2.5 left-2.5 glass-dark text-stonebg text-[10px] font-mono px-2.5 py-0.5 rounded-full">
-                  {p.num}
-                </span>
               </Link>
               <div className="px-1.5 pt-3 pb-1 flex items-end justify-between gap-2">
                 <div className="min-w-0">
