@@ -54,14 +54,18 @@ export function Header() {
             scrolled ? "scrolled" : ""
           }`}
         >
-          <Link href="/" className="flex items-center gap-2.5 pl-1 shrink-0">
+          <a
+            href="/"
+            className="flex items-center gap-2.5 pl-1 shrink-0"
+            title="Về trang chủ"
+          >
             <span className="w-7 h-7 rounded-full bg-forest text-stonebg font-serif italic text-base flex items-center justify-center">
               a
             </span>
             <span className="font-grotesk font-semibold text-base tracking-tight text-forest">
               Aurora
             </span>
-          </Link>
+          </a>
 
           <nav
             aria-label="Điều hướng chính"

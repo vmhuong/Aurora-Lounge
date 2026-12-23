@@ -17,7 +17,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
-import { reserveOrderStock } from "@/lib/stock";
+import { createMerchOrderWithStock } from "@/lib/stock";
 import { buildMerchMemo } from "@/lib/vietqr";
 import { useApp } from "./AppProvider";
 
@@ -202,19 +202,6 @@ export function CheckoutClient() {
 
     setSubmitting(true);
     try {
-      // 3. Atomic stock check & reserve via Firestore transaction
-      try {
-        await reserveOrderStock(cart);
-      } catch (stockErr: unknown) {
-        setStockError(
-          stockErr instanceof Error
-            ? stockErr.message
-            : "Sản phẩm trong giỏ hiện không đủ số lượng tồn kho."
-        );
-        setSubmitting(false);
-        return;
-      }
-
       const orderCode = `MER-${Math.floor(1000 + Math.random() * 9000)}`;
       const transferMemo = buildMerchMemo(orderCode);
 
@@ -228,31 +215,38 @@ export function CheckoutClient() {
         qty: Math.max(1, Number(it.qty) || 1),
       }));
 
-      await addDoc(collection(db, "merch_orders"), {
-        uid: user.uid,
-        order_code: orderCode,
-        transfer_memo: transferMemo,
-        customer_name: name.trim(),
-        customer_phone: phone.trim(),
-        customer_email: email.trim() || user.email,
-        delivery_method: delivery,
-        shipping_address: delivery === "ship" ? address.trim() : "",
-        pickup_slot: delivery === "pickup" ? pickupSlot : "",
-        note: note.trim(),
-        items: cleanItems,
-        payment_method: "vietqr",
-        status: "pending_payment",
-        stock_reserved: true,
-        stock_refunded: false,
-        subtotal,
-        voucher_code: appliedVoucher ? appliedVoucher.code : "",
-        voucher_discount: voucherDiscount,
-        shipping_fee: shippingFee,
-        points_used: clampedPoints,
-        total,
-        created_at: serverTimestamp(),
-        updated_at: serverTimestamp(),
-      });
+      // Atomic single transaction: check & deduct aggregated stock AND create merch_orders together
+      try {
+        await createMerchOrderWithStock(cleanItems, {
+          uid: user.uid,
+          order_code: orderCode,
+          transfer_memo: transferMemo,
+          customer_name: name.trim(),
+          customer_phone: phone.trim(),
+          customer_email: email.trim() || user.email,
+          delivery_method: delivery,
+          shipping_address: delivery === "ship" ? address.trim() : "",
+          pickup_slot: delivery === "pickup" ? pickupSlot : "",
+          note: note.trim(),
+          items: cleanItems,
+          payment_method: "vietqr",
+          status: "pending_payment",
+          subtotal,
+          voucher_code: appliedVoucher ? appliedVoucher.code : "",
+          voucher_discount: voucherDiscount,
+          shipping_fee: shippingFee,
+          points_used: clampedPoints,
+          total,
+        });
+      } catch (stockErr: unknown) {
+        setStockError(
+          stockErr instanceof Error
+            ? stockErr.message
+            : "Sản phẩm trong giỏ hiện không đủ số lượng tồn kho."
+        );
+        setSubmitting(false);
+        return;
+      }
 
       // Save phone & shipping address to user account for cross-device checkout
       if (db && user) {

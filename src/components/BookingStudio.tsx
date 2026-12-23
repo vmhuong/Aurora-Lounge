@@ -3,14 +3,9 @@
 import { useEffect, useState } from "react";
 import { Calendar, ShieldCheck, X } from "lucide-react";
 import {
-  addDoc,
   collection,
-  doc,
-  getDoc,
-  getDocs,
   onSnapshot,
   query,
-  serverTimestamp,
   where,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -132,7 +127,16 @@ export function BookingStudio({
             status === "checked_in"
           ) {
             const tableId = String(d.table_id || "").trim().toUpperCase();
-            const bTime = String(d.booking_time || d.reserved_time || "").slice(0, 5);
+            const rawTime = String(d.booking_time || d.reserved_time || "").trim();
+            const isoMatch = rawTime.match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/);
+            const rMatch = String(d.reserved_at || "").trim().match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/);
+            const bTime = isoMatch
+              ? isoMatch[1]
+              : rawTime.match(/^(\d{2}:\d{2})/)
+              ? rawTime.slice(0, 5)
+              : rMatch
+              ? rMatch[1]
+              : "";
             if (tableId && bTime.includes(":")) {
               active.push({ tableId, time: bTime, status });
             }
@@ -200,59 +204,32 @@ export function BookingStudio({
     }
 
     setSubmitting(true);
-    const code = `BK-${Math.floor(1000 + Math.random() * 9000)}`;
     const tableLabel = selected ? `Bàn ${selected.id}` : "Nhờ quán xếp bàn";
 
-    if (!db) {
-      showToast("Hệ thống đang bảo trì tạm thời, vui lòng thử lại sau ít phút.");
-      setSubmitting(false);
-      return;
-    }
-
     try {
-      // Anti-spam Layer 4: blocked_phones check (gracefully skipped if rule restricts public read)
-      try {
-        const blockedSnap = await getDoc(doc(db, "blocked_phones", cleanPhone));
-        if (blockedSnap.exists()) {
-          showToast("Số điện thoại này tạm thời bị hạn chế đặt bàn online. Vui lòng gọi hotline.");
-          setSubmitting(false);
-          return;
-        }
-      } catch {
-        // rule may restrict public read on blocked_phones
-      }
-
-      // Anti-spam Layer 3: max 2 pending_confirm bookings per phone
-      const pendingSnap = await getDocs(
-        query(
-          collection(db, "bookings"),
-          where("customer_phone", "==", cleanPhone),
-          where("status", "==", "pending_confirm")
-        )
-      );
-      if (pendingSnap.size >= 2) {
-        showToast("SĐT này đang có 2 yêu cầu chờ xác nhận. Vui lòng đợi quán gọi lại hoặc liên hệ hotline.");
-        setSubmitting(false);
+      const resp = await fetch("/api/create-booking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          table_id: selected ? selected.id : "",
+          zone: zoneKey,
+          customer_name: name.trim(),
+          customer_phone: cleanPhone,
+          guests: Number(guests) || 2,
+          booking_date: date,
+          booking_time: time,
+          occasions,
+          note: note.trim(),
+          user_uid: user?.uid || "",
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        showToast(data.error || "Không thể gửi đặt bàn. Vui lòng thử lại.");
+        if (resp.status === 409) setSelected(null);
         return;
       }
-
-      await addDoc(collection(db, "bookings"), {
-        booking_code: code,
-        source: "web2",
-        user_uid: user?.uid || "",
-        table_id: selected ? selected.id : "",
-        zone: zoneKey,
-        customer_name: name.trim(),
-        customer_phone: cleanPhone,
-        guests: Number(guests) || 2,
-        booking_date: date,
-        booking_time: time,
-        reserved_at: `${date} ${time}`,
-        occasions,
-        note: note.trim(),
-        status: "pending_confirm",
-        created_at: serverTimestamp(),
-      });
+      const code = String(data.booking_code || "BK-0000");
       try {
         localStorage.setItem("aurora_last_booking_ts", String(Date.now()));
       } catch {

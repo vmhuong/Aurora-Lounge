@@ -1,42 +1,118 @@
-import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db } from "./firebase";
 
 export interface StockItem {
   id: string;
   name: string;
   qty: number;
+  variant?: string;
+}
+
+/** Group requested quantities by product id so multiple variants of the same product never overwrite each other. */
+function aggregateByProduct(items: StockItem[]): { id: string; name: string; totalQty: number }[] {
+  const map = new Map<string, { id: string; name: string; totalQty: number }>();
+  for (const item of items) {
+    const qty = Math.max(0, Number(item.qty) || 0);
+    if (!item.id || qty <= 0) continue;
+    const prev = map.get(item.id);
+    if (prev) {
+      prev.totalQty += qty;
+    } else {
+      map.set(item.id, { id: item.id, name: item.name, totalQty: qty });
+    }
+  }
+  return Array.from(map.values());
 }
 
 /**
- * Atomically deduct stock for every item when placing a Merchandise order.
- * Throws a readable Vietnamese error if any product does not have enough stock.
+ * Atomically check & deduct stock AND create the merch_orders document in ONE transaction.
+ * Guarantees zero double-selling on the last item AND zero orphaned stock deductions if order creation fails.
  */
-export async function reserveOrderStock(items: StockItem[]): Promise<void> {
+export async function createMerchOrderWithStock(
+  items: StockItem[],
+  orderData: Record<string, unknown>
+): Promise<string> {
   if (!db) throw new Error("Hệ thống đang bảo trì tạm thời.");
   const firestore = db;
+  const grouped = aggregateByProduct(items);
+  const newOrderRef = doc(collection(firestore, "merch_orders"));
 
   await runTransaction(firestore, async (tx) => {
     const snapshots = await Promise.all(
-      items.map((item) => tx.get(doc(firestore, "merch_products", item.id)))
+      grouped.map((g) => tx.get(doc(firestore, "merch_products", g.id)))
     );
 
-    for (let i = 0; i < items.length; i++) {
+    // 1. Validate ALL products have enough stock first
+    for (let i = 0; i < grouped.length; i++) {
       const snap = snapshots[i];
       if (!snap.exists()) continue;
       const avail = Number(snap.data()?.stock ?? 0);
-      if (items[i].qty > avail) {
+      if (grouped[i].totalQty > avail) {
+        if (avail <= 0) {
+          throw new Error(
+            `"${grouped[i].name}" vừa hết hàng (có khách khác vừa đặt sản phẩm cuối cùng). Vui lòng xóa khỏi giỏ để tiếp tục.`
+          );
+        }
         throw new Error(
-          `"${items[i].name}" hiện chỉ còn ${avail} sản phẩm trong kho (bạn đang đặt ${items[i].qty}).`
+          `"${grouped[i].name}" hiện chỉ còn ${avail} sản phẩm trong kho (bạn đang đặt tổng cộng ${grouped[i].totalQty}).`
         );
       }
     }
 
-    for (let i = 0; i < items.length; i++) {
+    // 2. Deduct aggregated stock for each unique product
+    for (let i = 0; i < grouped.length; i++) {
       const snap = snapshots[i];
       if (!snap.exists()) continue;
       const avail = Number(snap.data()?.stock ?? 0);
-      tx.update(doc(firestore, "merch_products", items[i].id), {
-        stock: Math.max(0, avail - items[i].qty),
+      tx.update(doc(firestore, "merch_products", grouped[i].id), {
+        stock: Math.max(0, avail - grouped[i].totalQty),
+        updated_at: serverTimestamp(),
+      });
+    }
+
+    // 3. Create the order doc inside the exact same atomic transaction
+    tx.set(newOrderRef, {
+      ...orderData,
+      stock_reserved: true,
+      stock_refunded: false,
+      created_at: serverTimestamp(),
+      updated_at: serverTimestamp(),
+    });
+  });
+
+  return newOrderRef.id;
+}
+
+/**
+ * Atomically deduct stock for every item (aggregated per product id).
+ */
+export async function reserveOrderStock(items: StockItem[]): Promise<void> {
+  if (!db) throw new Error("Hệ thống đang bảo trì tạm thời.");
+  const firestore = db;
+  const grouped = aggregateByProduct(items);
+
+  await runTransaction(firestore, async (tx) => {
+    const snapshots = await Promise.all(
+      grouped.map((g) => tx.get(doc(firestore, "merch_products", g.id)))
+    );
+
+    for (let i = 0; i < grouped.length; i++) {
+      const snap = snapshots[i];
+      if (!snap.exists()) continue;
+      const avail = Number(snap.data()?.stock ?? 0);
+      if (grouped[i].totalQty > avail) {
+        throw new Error(
+          `"${grouped[i].name}" hiện chỉ còn ${avail} sản phẩm trong kho (bạn đang đặt ${grouped[i].totalQty}).`
+        );
+      }
+    }
+
+    for (let i = 0; i < grouped.length; i++) {
+      const snap = snapshots[i];
+      if (!snap.exists()) continue;
+      const avail = Number(snap.data()?.stock ?? 0);
+      tx.update(doc(firestore, "merch_products", grouped[i].id), {
+        stock: Math.max(0, avail - grouped[i].totalQty),
         updated_at: serverTimestamp(),
       });
     }
@@ -45,7 +121,7 @@ export async function reserveOrderStock(items: StockItem[]): Promise<void> {
 
 /**
  * Atomically refund stock when cancelling or auto-expiring a pending_payment order.
- * Uses `stock_refunded` flag inside transaction so it can NEVER double-refund.
+ * Aggregates qty per product id & uses `stock_refunded` flag inside transaction so it can NEVER double-refund.
  */
 export async function refundOrderStock(orderId: string): Promise<boolean> {
   if (!db || !orderId) return false;
@@ -60,16 +136,17 @@ export async function refundOrderStock(orderId: string): Promise<boolean> {
       if (!data.stock_reserved || data.stock_refunded) return;
 
       const items: StockItem[] = Array.isArray(data.items) ? data.items : [];
+      const grouped = aggregateByProduct(items);
       const prodSnaps = await Promise.all(
-        items.map((item) => tx.get(doc(firestore, "merch_products", item.id)))
+        grouped.map((g) => tx.get(doc(firestore, "merch_products", g.id)))
       );
 
-      for (let i = 0; i < items.length; i++) {
+      for (let i = 0; i < grouped.length; i++) {
         const ps = prodSnaps[i];
         if (!ps.exists()) continue;
         const curr = Number(ps.data()?.stock ?? 0);
-        tx.update(doc(firestore, "merch_products", items[i].id), {
-          stock: curr + (Number(items[i].qty) || 0),
+        tx.update(doc(firestore, "merch_products", grouped[i].id), {
+          stock: curr + grouped[i].totalQty,
           updated_at: serverTimestamp(),
         });
       }
