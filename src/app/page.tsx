@@ -8,7 +8,7 @@ import {
 } from "@/lib/firestore-data";
 import { formatEventDate, formatVND, HOTLINE_DISPLAY, HOTLINE_NUMBER, SITE_HOURS } from "@/lib/format";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const [stories, events, products] = await Promise.all([
@@ -231,10 +231,10 @@ export default async function HomePage() {
                   {featuredStory.excerpt}
                 </p>
                 <Link
-                  href={featuredStory.href || "/dat-ban"}
+                  href={featuredStory.href || `/journal/${encodeURIComponent(featuredStory.id)}`}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-forest border-b border-forest pb-0.5 hover:text-terra hover:border-terra transition"
                 >
-                  {featuredStory.ctaLabel || "Xem sơ đồ bàn trực quan →"}
+                  {featuredStory.ctaLabel || "Đọc câu chuyện →"}
                 </Link>
               </div>
             </article>
