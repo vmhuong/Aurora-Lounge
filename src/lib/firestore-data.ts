@@ -29,7 +29,31 @@ function toIsoDate(val: unknown): string {
 export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
   if (!db) return [];
   try {
-    const snap = await getDocs(collection(db, "merch_products"));
+    const [snap, revSnap] = await Promise.all([
+      getDocs(collection(db, "merch_products")),
+      getDocs(query(collection(db, "merch_reviews"), where("approved", "==", true))).catch(
+        () => null
+      ),
+    ]);
+
+    const reviewsByProduct: Record<string, ProductReview[]> = {};
+    if (revSnap) {
+      revSnap.docs.forEach((rd) => {
+        const r = rd.data();
+        const pid = String(r.product_id || "");
+        if (!pid) return;
+        if (!reviewsByProduct[pid]) reviewsByProduct[pid] = [];
+        reviewsByProduct[pid].push({
+          id: rd.id,
+          name: String(r.user_name || r.name || "Khách hàng"),
+          date: toIsoDate(r.created_at) || String(r.date || ""),
+          stars: Number(r.rating) || 5,
+          variant: String(r.variant || "Tiêu chuẩn"),
+          text: String(r.comment || r.text || ""),
+        });
+      });
+    }
+
     const items = snap.docs.map((docSnap) => {
       const d = docSnap.data();
       const specsRaw = Array.isArray(d.specs) ? d.specs : [];
@@ -168,7 +192,13 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
         name: String(d.name || "Sản phẩm"),
         price: displayPrice,
         stock: baseStock,
-        rating: Number(d.rating) || 5.0,
+        rating: (() => {
+          const pRevs = reviewsByProduct[docSnap.id] || [];
+          if (pRevs.length === 0) return 0;
+          return (
+            Math.round((pRevs.reduce((s, r) => s + r.stars, 0) / pRevs.length) * 10) / 10
+          );
+        })(),
         variants,
         variantOptions,
         optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
@@ -183,7 +213,7 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
         desc: String(d.desc || ""),
         story: String(d.story || d.desc || ""),
         specs,
-        reviews: [],
+        reviews: reviewsByProduct[docSnap.id] || [],
       };
     });
 

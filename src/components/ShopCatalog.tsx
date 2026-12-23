@@ -111,9 +111,13 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
                     <span className="text-xs text-terra font-semibold">
                       {formatVND(p.price)}
                     </span>
-                    <span className="text-[11px] text-forest/55 inline-flex items-center gap-0.5">
-                      <Star className="w-3 h-3 fill-ochre text-ochre" /> {p.rating}
-                    </span>
+                    {p.rating > 0 ? (
+                      <span className="text-[11px] text-forest/55 inline-flex items-center gap-0.5">
+                        <Star className="w-3 h-3 fill-ochre text-ochre" /> {p.rating}
+                      </span>
+                    ) : (
+                      <span className="text-[10.5px] text-forest/40">Chưa có đánh giá</span>
+                    )}
                   </div>
                 </div>
                 <button
