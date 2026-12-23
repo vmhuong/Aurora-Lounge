@@ -69,7 +69,7 @@ const STEPS = [
 ];
 
 export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
-  const { showToast } = useApp();
+  const { showToast, user, authLoading } = useApp();
   const [order, setOrder] = useState<OrderDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [bankConfig, setBankConfig] = useState<BankConfig>(DEFAULT_BANK_CONFIG);
@@ -87,13 +87,17 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
   }, []);
 
   useEffect(() => {
-    if (!db || !orderCode) {
+    if (authLoading) return;
+    if (!db || !orderCode || !user?.uid) {
+      setOrder(null);
       setLoading(false);
       return;
     }
+    setLoading(true);
     const q = query(
       collection(db, "merch_orders"),
-      where("order_code", "==", orderCode)
+      where("order_code", "==", orderCode),
+      where("uid", "==", user.uid)
     );
     const unsub = onSnapshot(
       q,
@@ -123,12 +127,29 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
       () => setLoading(false)
     );
     return () => unsub();
-  }, [orderCode]);
+  }, [orderCode, user?.uid, authLoading]);
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className="py-24 text-center text-sm text-forest/60">
         Đang tải thông tin đơn hàng #{orderCode}...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-lg mx-auto bg-white/85 rounded-md p-10 text-center border border-forest/10 space-y-4">
+        <h1 className="font-grotesk font-bold text-2xl">Vui lòng đăng nhập</h1>
+        <p className="text-sm text-forest/70">
+          Để bảo vệ thông tin cá nhân, bạn cần đăng nhập bằng tài khoản đã đặt đơn #{orderCode}.
+        </p>
+        <Link
+          href="/tai-khoan"
+          className="inline-flex h-11 px-6 rounded-sm bg-forest text-stonebg text-xs font-semibold items-center"
+        >
+          Đăng nhập tại Tài khoản
+        </Link>
       </div>
     );
   }
