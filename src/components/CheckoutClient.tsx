@@ -123,6 +123,16 @@ export function CheckoutClient() {
       const orderCode = `MER-${Math.floor(1000 + Math.random() * 9000)}`;
       const transferMemo = buildMerchMemo(orderCode);
 
+      const cleanItems = cart.map((it) => ({
+        id: String(it.id || ""),
+        slug: String(it.slug || ""),
+        name: String(it.name || "Sản phẩm"),
+        price: Number(it.price) || 0,
+        img: String(it.img || ""),
+        variant: String(it.variant || "Tiêu chuẩn"),
+        qty: Math.max(1, Number(it.qty) || 1),
+      }));
+
       await addDoc(collection(db, "merch_orders"), {
         uid: user.uid,
         order_code: orderCode,
@@ -134,7 +144,7 @@ export function CheckoutClient() {
         shipping_address: delivery === "ship" ? address.trim() : "",
         pickup_slot: delivery === "pickup" ? pickupSlot : "",
         note: note.trim(),
-        items: cart,
+        items: cleanItems,
         payment_method: "vietqr",
         status: "pending_payment",
         stock_reserved: true,
@@ -166,7 +176,7 @@ export function CheckoutClient() {
           orderCode,
           transferMemo,
           deliveryMethod: delivery,
-          items: cart,
+          items: cleanItems,
           total,
         }),
       }).catch(() => {});

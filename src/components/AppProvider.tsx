@@ -191,13 +191,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart, user]);
 
+  const sanitizeCartForFirestore = (items: CartItem[]) =>
+    items.slice(0, 50).map((item) => ({
+      id: String(item.id || ""),
+      slug: String(item.slug || ""),
+      name: String(item.name || "Sản phẩm"),
+      price: Number(item.price) || 0,
+      img: String(item.img || ""),
+      variant: String(item.variant || "Tiêu chuẩn"),
+      qty: Math.max(1, Number(item.qty) || 1),
+    }));
+
   const persistCartToAccount = useCallback(
     (nextCart: CartItem[]) => {
       if (db && user) {
-        updateDoc(doc(db, "users", user.uid), {
-          cart: nextCart.slice(0, 50),
-          updated_at: serverTimestamp(),
-        }).catch(() => {});
+        try {
+          updateDoc(doc(db, "users", user.uid), {
+            cart: sanitizeCartForFirestore(nextCart),
+            updated_at: serverTimestamp(),
+          }).catch(() => {});
+        } catch {
+          // Never crash UI on Firestore validation/network error
+        }
       }
     },
     [user]
@@ -438,7 +453,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             qty: next[idx].qty + qty,
             price: unitPrice,
             availableVariants: varOpts,
-            availableGroups: product.optionGroups,
+            ...(product.optionGroups ? { availableGroups: product.optionGroups } : {}),
+            ...(product.variantCombos ? { availableCombos: product.variantCombos } : {}),
           };
         } else {
           next = [
@@ -452,11 +468,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               variant: selectedVariant,
               qty,
               availableVariants: varOpts,
-              availableGroups: product.optionGroups,
+              ...(product.optionGroups ? { availableGroups: product.optionGroups } : {}),
+              ...(product.variantCombos ? { availableCombos: product.variantCombos } : {}),
             },
           ];
         }
-        persistCartToAccount(next);
+        queueMicrotask(() => persistCartToAccount(next));
         return next;
       });
       setSelectedCartKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
@@ -495,12 +512,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             i === index ? { ...item, variant: newVariant, price: newPrice } : item
           );
         }
-        persistCartToAccount(next);
-        setSelectedCartKeys((sel) => {
-          const withoutOld = sel.filter((k) => k !== oldKey);
-          return sel.includes(oldKey) && !withoutOld.includes(newKey)
-            ? [...withoutOld, newKey]
-            : withoutOld;
+        queueMicrotask(() => {
+          persistCartToAccount(next);
+          setSelectedCartKeys((sel) => {
+            const withoutOld = sel.filter((k) => k !== oldKey);
+            return sel.includes(oldKey) && !withoutOld.includes(newKey)
+              ? [...withoutOld, newKey]
+              : withoutOld;
+          });
         });
         return next;
       });
@@ -515,7 +534,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const newQty = (next[index]?.qty || 0) + delta;
         if (newQty <= 0) next.splice(index, 1);
         else next[index] = { ...next[index], qty: newQty };
-        persistCartToAccount(next);
+        queueMicrotask(() => persistCartToAccount(next));
         return next;
       });
     },
@@ -534,7 +553,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const removeSet = new Set(keys);
       setCart((prev) => {
         const next = prev.filter((item) => !removeSet.has(`${item.id}::${item.variant || ""}`));
-        persistCartToAccount(next);
+        queueMicrotask(() => persistCartToAccount(next));
         return next;
       });
       setSelectedCartKeys((prev) => prev.filter((k) => !removeSet.has(k)));
