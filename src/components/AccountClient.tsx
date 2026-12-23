@@ -29,7 +29,7 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { formatVND } from "@/lib/format";
+import { formatAuthError, formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
 
 interface MerchOrderRow {
@@ -303,7 +303,7 @@ export function AccountClient() {
     try {
       await loginWithEmail(loginEmail, loginPw);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Đăng nhập thất bại.");
+      showToast(formatAuthError(err, "Đăng nhập thất bại. Vui lòng thử lại."));
     } finally {
       setBusy(false);
     }
@@ -316,7 +316,7 @@ export function AccountClient() {
     try {
       await registerWithEmail(regName.trim(), regEmail.trim(), regPw);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Đăng ký thất bại.");
+      showToast(formatAuthError(err, "Đăng ký thất bại. Vui lòng thử lại."));
     } finally {
       setBusy(false);
     }
@@ -327,7 +327,7 @@ export function AccountClient() {
     try {
       await resetPassword(loginEmail.trim());
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Không thể gửi email đặt lại.");
+      showToast(formatAuthError(err, "Không thể gửi email đặt lại mật khẩu lúc này."));
     }
   };
 
@@ -712,9 +712,7 @@ export function AccountClient() {
                     await resendVerificationEmail();
                   } catch (err: unknown) {
                     showToast(
-                      err instanceof Error
-                        ? err.message
-                        : "Không thể gửi lại email lúc này."
+                      formatAuthError(err, "Không thể gửi lại email lúc này.")
                     );
                   }
                 }}

@@ -25,7 +25,7 @@ import {
   where,
 } from "firebase/firestore";
 import { auth, db, googleProvider } from "@/lib/firebase";
-import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
+import { formatAuthError, formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
 import {
   buildMerchMemo,
   DEFAULT_BANK_CONFIG,
@@ -354,8 +354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await signInWithPopup(auth, googleProvider);
       showToast("Đã đăng nhập bằng Google!");
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Đăng nhập Google thất bại.";
-      showToast(message.includes("popup-closed") ? "Bạn đã đóng cửa sổ đăng nhập." : message);
+      showToast(formatAuthError(err, "Đăng nhập Google thất bại. Vui lòng thử lại."));
     }
   }, [showToast]);
 
