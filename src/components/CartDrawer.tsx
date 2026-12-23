@@ -214,14 +214,22 @@ export function CartDrawer() {
                                   const nextParts = groups.map((gg, i) =>
                                     i === gIdx ? e.target.value : parts[i] || gg.values[0]?.label || ""
                                   );
-                                  let nextPrice = liveProd?.price || item.price;
-                                  groups.forEach((gg, i) => {
-                                    const vo = gg.values.find((v) => v.label === nextParts[i]);
-                                    if (vo && typeof vo.price === "number" && vo.price > 0) {
-                                      nextPrice = vo.price;
-                                    }
-                                  });
-                                  changeCartVariant(idx, nextParts.filter(Boolean).join(" · "), nextPrice);
+                                  const nextKey = nextParts.filter(Boolean).join(" · ");
+                                  const combos = liveProd?.variantCombos || item.availableCombos;
+                                  const comboHit = combos?.[nextKey];
+                                  let nextPrice =
+                                    comboHit && typeof comboHit.price === "number" && comboHit.price > 0
+                                      ? comboHit.price
+                                      : liveProd?.price || item.price;
+                                  if (!comboHit?.price) {
+                                    groups.forEach((gg, i) => {
+                                      const vo = gg.values.find((v) => v.label === nextParts[i]);
+                                      if (vo && typeof vo.price === "number" && vo.price > 0) {
+                                        nextPrice = vo.price;
+                                      }
+                                    });
+                                  }
+                                  changeCartVariant(idx, nextKey, nextPrice);
                                 }}
                                 aria-label={`Đổi ${g.name} cho ${item.name}`}
                                 className="h-6 px-1.5 rounded-sm bg-stonebg border border-forest/15 text-[11px] font-medium text-forest focus:outline-none focus:border-forest cursor-pointer"

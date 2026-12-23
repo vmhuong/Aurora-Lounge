@@ -51,6 +51,7 @@ export interface MerchProduct {
   variants: string[];
   variantOptions?: VariantOption[];
   optionGroups?: ProductOptionGroup[];
+  variantCombos?: Record<string, { price?: number; stock?: number }>;
   img: string;
   gallery: string[];
   desc: string;
@@ -92,4 +93,5 @@ export interface CartItem {
   qty: number;
   availableVariants?: VariantOption[];
   availableGroups?: ProductOptionGroup[];
+  availableCombos?: Record<string, { price?: number; stock?: number }>;
 }

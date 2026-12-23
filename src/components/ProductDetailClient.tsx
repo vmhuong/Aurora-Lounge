@@ -42,7 +42,15 @@ export function ProductDetailClient({
 
   let activePrice = product.price;
   let activeStock = product.stock;
-  if (optionGroups) {
+  const comboMatch = product.variantCombos?.[effectiveVariant];
+  if (comboMatch) {
+    if (typeof comboMatch.price === "number" && comboMatch.price > 0) {
+      activePrice = comboMatch.price;
+    }
+    if (typeof comboMatch.stock === "number") {
+      activeStock = comboMatch.stock;
+    }
+  } else if (optionGroups) {
     optionGroups.forEach((g) => {
       const picked = selectedByGroup[g.name] || g.values[0]?.label;
       const valObj = g.values.find((v) => v.label === picked);
@@ -125,9 +133,6 @@ export function ProductDetailClient({
             <div className="flex items-baseline gap-3 mt-3">
               <span className="font-grotesk font-bold text-3xl text-terra tabular-nums">
                 {formatVND(activePrice)}
-              </span>
-              <span className="text-xs text-forest/55">
-                Tích điểm +{formatVND(Math.round(activePrice * 0.07))} (Gold)
               </span>
             </div>
             <p className="text-sm text-forest/75 leading-relaxed mt-4">{product.desc}</p>

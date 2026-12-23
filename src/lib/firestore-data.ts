@@ -125,10 +125,37 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
           .filter((x): x is ProductOptionGroup => x !== null);
       }
 
+      // Parse exact combination price/stock matrix (e.g. "Kem ấm · Size M": { price, stock })
+      const variantCombos: Record<string, { price?: number; stock?: number }> = {};
+      if (Array.isArray(d.variant_combos)) {
+        d.variant_combos.forEach((c: unknown) => {
+          if (!c || typeof c !== "object") return;
+          const row = c as { key?: unknown; price?: unknown; stock?: unknown };
+          const k = String(row.key || "").trim();
+          if (!k) return;
+          const entry: { price?: number; stock?: number } = {};
+          if (row.price !== undefined && row.price !== null && row.price !== "" && Number(row.price) > 0) {
+            entry.price = Number(row.price);
+          }
+          if (row.stock !== undefined && row.stock !== null && row.stock !== "") {
+            entry.stock = Number(row.stock);
+          }
+          variantCombos[k] = entry;
+        });
+      }
+
+      const comboPrices = Object.values(variantCombos)
+        .map((c) => c.price)
+        .filter((p): p is number => typeof p === "number" && p > 0);
       const pricedOpts = variantOptions
         .map((v) => v.price)
         .filter((p): p is number => typeof p === "number" && p > 0);
-      const displayPrice = pricedOpts.length > 0 ? Math.min(...pricedOpts) : basePrice;
+      const displayPrice =
+        comboPrices.length > 0
+          ? Math.min(...comboPrices)
+          : pricedOpts.length > 0
+          ? Math.min(...pricedOpts)
+          : basePrice;
 
       return {
         id: docSnap.id,
@@ -145,6 +172,7 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
         variants,
         variantOptions,
         optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
+        variantCombos: Object.keys(variantCombos).length > 0 ? variantCombos : undefined,
         img: String(d.img || ""),
         gallery:
           Array.isArray(d.gallery) && d.gallery.length
