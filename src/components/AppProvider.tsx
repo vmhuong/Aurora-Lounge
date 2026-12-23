@@ -168,29 +168,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart]);
 
-  // Persist wishlist in localStorage
+  // Persist guest wishlist in localStorage (logged-in wishlist syncs to Firestore users/{uid})
   useEffect(() => {
+    if (user) return;
     try {
       const saved = localStorage.getItem("aurora_web2_wishlist");
       if (saved) setWishlist(JSON.parse(saved));
     } catch {
       // ignore
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
+    if (user) return;
     try {
       localStorage.setItem("aurora_web2_wishlist", JSON.stringify(wishlist));
     } catch {
       // ignore
     }
-  }, [wishlist]);
+  }, [wishlist, user]);
 
   const toggleWishlist = useCallback(
     (productId: string, productName?: string) => {
       setWishlist((prev) => {
         const exists = prev.includes(productId);
         const next = exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+        if (db && user) {
+          updateDoc(doc(db, "users", user.uid), {
+            wishlist: next,
+            updated_at: serverTimestamp(),
+          }).catch(() => {});
+        }
         showToast(
           exists
             ? `Đã bỏ yêu thích ${productName || "sản phẩm"}.`
@@ -199,7 +207,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [showToast]
+    [showToast, user]
   );
 
   const isWishlisted = useCallback(
@@ -210,6 +218,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const loadMemberDoc = useCallback(async (fbUser: User) => {
     let linkedPhone: string | null = null;
     let points = 0;
+    let remoteWishlist: string[] | null = null;
     if (db) {
       try {
         const userRef = doc(db, "users", fbUser.uid);
@@ -218,14 +227,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const data = snap.data();
           linkedPhone = typeof data.linked_phone === "string" ? data.linked_phone : null;
           points = typeof data.points_balance === "number" ? data.points_balance : 0;
+          if (Array.isArray(data.wishlist)) {
+            remoteWishlist = data.wishlist.map(String);
+          }
         } else {
           await setDoc(userRef, {
             displayName: fbUser.displayName || fbUser.email?.split("@")[0] || "Khách hàng",
             email: fbUser.email || "",
             photoURL: fbUser.photoURL || "",
+            wishlist: [],
             created_at: serverTimestamp(),
             updated_at: serverTimestamp(),
           });
+          remoteWishlist = [];
         }
         // Also check approved phone_link_requests (works even when admin.html uses PIN auth)
         if (!linkedPhone) {
@@ -267,6 +281,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // ignore rules/offline error
       }
     }
+    if (remoteWishlist !== null) {
+      setWishlist(remoteWishlist);
+    }
     setUser({
       uid: fbUser.uid,
       name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
@@ -293,6 +310,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setUsePoints(false);
         setAuthLoading(false);
+        try {
+          const saved = localStorage.getItem("aurora_web2_wishlist");
+          setWishlist(saved ? JSON.parse(saved) : []);
+        } catch {
+          setWishlist([]);
+        }
         return;
       }
       await loadMemberDoc(fbUser);
