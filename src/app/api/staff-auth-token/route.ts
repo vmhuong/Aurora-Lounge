@@ -22,7 +22,11 @@ async function getAdminServices() {
     if (!raw) {
       throw new Error("Missing FIREBASE_SERVICE_ACCOUNT_JSON environment variable.");
     }
-    const serviceAccount = JSON.parse(raw);
+    const cleaned = raw.trim().replace(/^['"]|['"]$/g, "");
+    const serviceAccount = JSON.parse(cleaned);
+    if (typeof serviceAccount.private_key === "string") {
+      serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
+    }
     initializeApp({
       credential: cert(serviceAccount),
     });
@@ -57,7 +61,18 @@ export async function POST(req: Request) {
     // Branch A: Exchange a valid Firebase Email/Password ID Token for Staff/Admin Custom Claims
     if (idToken) {
       const { adminAuth, adminDb } = await getAdminServices();
-      const decoded = await adminAuth.verifyIdToken(idToken);
+      let decoded;
+      try {
+        decoded = await adminAuth.verifyIdToken(idToken);
+      } catch (verifyErr: unknown) {
+        return NextResponse.json(
+          {
+            error: "Phiên đăng nhập Firebase không hợp lệ hoặc đã hết hạn.",
+            detail: verifyErr instanceof Error ? verifyErr.message : String(verifyErr),
+          },
+          { status: 401, headers: CORS_HEADERS }
+        );
+      }
       const email = String(decoded.email || "").trim().toLowerCase();
       if (!email) {
         return NextResponse.json(
@@ -233,12 +248,13 @@ export async function POST(req: Request) {
     );
   } catch (err: unknown) {
     console.error("staff-auth-token error:", err);
+    const detail = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
       {
-        error:
-          err instanceof Error && err.message.includes("FIREBASE_SERVICE_ACCOUNT_JSON")
-            ? "Thiếu FIREBASE_SERVICE_ACCOUNT_JSON trên Vercel."
-            : "Lỗi cấp phiên đăng nhập bảo mật.",
+        error: detail.includes("FIREBASE_SERVICE_ACCOUNT_JSON")
+          ? "Thiếu FIREBASE_SERVICE_ACCOUNT_JSON trên Vercel."
+          : `Lỗi cấp phiên đăng nhập bảo mật (${detail.slice(0, 120)}).`,
+        detail,
       },
       { status: 500, headers: CORS_HEADERS }
     );

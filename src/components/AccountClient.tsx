@@ -284,21 +284,62 @@ export function AccountClient() {
     );
     getDocs(q)
       .then((snap) => {
-        const rows: DineOrderRow[] = snap.docs.map((docSnap) => {
-          const d = docSnap.data();
-          const dt =
-            d.created_at && typeof d.created_at.toDate === "function"
-              ? d.created_at.toDate().toLocaleDateString("vi-VN")
-              : "";
-          return {
-            id: docSnap.id,
-            table_id: String(d.table_id || ""),
-            total: Number(d.final_total ?? d.total ?? d.total_amount ?? 0),
-            dateLabel: dt,
-            itemsSummary: String(d.note || d.status || "Hóa đơn tại quán"),
-          };
-        });
-        setDineOrders(rows);
+        const DINE_STATUS_VI: Record<string, string> = {
+          settled: "Đã thanh toán",
+          completed: "Đã thanh toán",
+          paid: "Đã thanh toán",
+          serving: "Đang phục vụ",
+          open: "Đang phục vụ",
+          pending: "Đang xử lý",
+        };
+        const mapped = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            const total = Number(d.final_total ?? d.total ?? d.total_amount ?? 0);
+            const rawStatus = String(d.status || "").toLowerCase();
+            const rawNote = String(d.note || "").trim();
+            const isTransferred =
+              rawNote.toLowerCase().includes("chuyển hết món") ||
+              rawStatus === "transferred" ||
+              rawStatus === "merged" ||
+              rawStatus === "cancelled";
+            if (total <= 0 || isTransferred) return null;
+
+            const tsMs =
+              d.created_at && typeof d.created_at.toMillis === "function"
+                ? d.created_at.toMillis()
+                : 0;
+            const dt =
+              d.created_at && typeof d.created_at.toDate === "function"
+                ? d.created_at.toDate().toLocaleString("vi-VN", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "";
+            const statusLabel = DINE_STATUS_VI[rawStatus] || "Đã thanh toán";
+            const cleanTable = String(d.table_id || "").replace(/^bàn\s+/i, "").trim();
+            const showNote =
+              rawNote &&
+              rawNote.toLowerCase() !== rawStatus &&
+              !rawNote.toLowerCase().includes("chuyển");
+            return {
+              tsMs,
+              row: {
+                id: docSnap.id,
+                table_id: cleanTable,
+                total,
+                dateLabel: dt,
+                itemsSummary: showNote ? `${statusLabel} · ${rawNote}` : statusLabel,
+              } as DineOrderRow,
+            };
+          })
+          .filter((x): x is { tsMs: number; row: DineOrderRow } => x !== null)
+          .sort((a, b) => b.tsMs - a.tsMs)
+          .map((x) => x.row);
+        setDineOrders(mapped);
       })
       .catch(() => {});
   }, [user?.linkedPhone]);
@@ -924,16 +965,20 @@ export function AccountClient() {
               dineOrders.map((o) => (
                 <div
                   key={o.id}
-                  className="p-4 rounded-sm bg-stonebg flex justify-between text-xs"
+                  className="p-4 rounded-sm bg-stonebg flex items-center justify-between gap-4 text-xs"
                 >
                   <div>
-                    <strong className="text-sm">
+                    <strong className="text-sm text-forest">
                       {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
                       {o.dateLabel ? ` · ${o.dateLabel}` : ""}
                     </strong>
-                    <div className="text-forest/65 mt-0.5">{o.itemsSummary}</div>
+                    <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                      {o.itemsSummary}
+                    </div>
                   </div>
-                  <strong className="text-sm">{formatVND(o.total)}</strong>
+                  <strong className="text-sm font-grotesk text-forest whitespace-nowrap">
+                    {formatVND(o.total)}
+                  </strong>
                 </div>
               ))
             )}
