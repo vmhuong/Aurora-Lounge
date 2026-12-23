@@ -25,7 +25,7 @@ import {
   where,
 } from "firebase/firestore";
 import { auth, db, googleProvider } from "@/lib/firebase";
-import { formatAuthError, formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
+import { formatAuthError, formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib/format";
 import {
   buildMerchMemo,
   DEFAULT_BANK_CONFIG,
@@ -255,7 +255,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const snap = await getDoc(userRef);
         if (snap.exists()) {
           const data = snap.data();
-          linkedPhone = typeof data.linked_phone === "string" ? data.linked_phone : null;
+          linkedPhone = typeof data.linked_phone === "string" && data.linked_phone ? normalizePhone(data.linked_phone) : null;
           points = typeof data.points_balance === "number" ? data.points_balance : 0;
           if (Array.isArray(data.wishlist)) {
             remoteWishlist = data.wishlist.map(String);
@@ -291,7 +291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (!approvedSnap.empty) {
               const reqData = approvedSnap.docs[0].data();
               if (typeof reqData.phone === "string" && reqData.phone) {
-                linkedPhone = reqData.phone;
+                linkedPhone = normalizePhone(reqData.phone);
               }
               if (typeof reqData.points_balance === "number") {
                 points = reqData.points_balance;

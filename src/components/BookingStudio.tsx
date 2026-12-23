@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { ZONES } from "@/lib/catalog";
+import { normalizePhone } from "@/lib/format";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 import { useApp } from "./AppProvider";
 
@@ -159,7 +160,7 @@ export function BookingStudio({
       return;
     }
 
-    const cleanPhone = phone.trim().replace(/\s+/g, "");
+    const cleanPhone = normalizePhone(phone);
     if (cleanPhone.length < 9) {
       showToast("Vui lòng nhập số điện thoại hợp lệ.");
       return;

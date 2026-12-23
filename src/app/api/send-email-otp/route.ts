@@ -2,6 +2,9 @@ import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
 
+export const runtime = "nodejs";
+export const preferredRegion = ["sin1"];
+
 const OTP_SECRET =
   process.env.OTP_SECRET ||
   process.env.SMTP_PASS ||

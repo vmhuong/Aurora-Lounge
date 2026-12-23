@@ -9,6 +9,16 @@ export const SITE_HOURS = "07:00 – 23:00 mỗi ngày";
 export const SHIPPING_FEE = 30000;
 export const MAX_POINTS_RATIO = 0.2;
 
+/** Normalize Vietnamese phone numbers (+84 / 84 / spaces / dashes -> 0xxxxxxxxx). */
+export function normalizePhone(raw: string | null | undefined): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("84") && digits.length >= 11) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
 export function formatAuthError(err: unknown, fallback = "Thao tác thất bại, vui lòng thử lại."): string {
   const code =
     typeof err === "object" && err !== null && "code" in err

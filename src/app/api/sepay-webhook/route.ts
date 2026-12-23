@@ -1,15 +1,9 @@
 import { NextResponse } from "next/server";
-import {
-  addDoc,
-  collection,
-  doc,
-  getDocs,
-  query,
-  serverTimestamp,
-  updateDoc,
-  where,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { getAdminServices } from "@/lib/firebase-admin";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const preferredRegion = ["sin1"];
 
 function extractMerchCode(content: string): string {
   const upper = String(content || "").toUpperCase().replace(/[^A-Z0-9]/g, " ");
@@ -38,9 +32,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
-    if (!db) {
-      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
-    }
+    const { adminDb } = await getAdminServices();
+    const { FieldValue } = await import("firebase-admin/firestore");
 
     const orderCode = extractMerchCode(content);
     if (!orderCode) {
@@ -51,13 +44,11 @@ export async function POST(req: Request) {
       });
     }
 
-    const snap = await getDocs(
-      query(
-        collection(db, "merch_orders"),
-        where("order_code", "==", orderCode),
-        where("status", "==", "pending_payment")
-      )
-    );
+    const snap = await adminDb
+      .collection("merch_orders")
+      .where("order_code", "==", orderCode)
+      .where("status", "==", "pending_payment")
+      .get();
 
     if (snap.empty) {
       return NextResponse.json({ ok: true, matched: false, orderCode });
@@ -66,18 +57,18 @@ export async function POST(req: Request) {
     for (const docSnap of snap.docs) {
       const order = docSnap.data();
       if (transferAmount >= Number(order.total || 0)) {
-        await updateDoc(doc(db, "merch_orders", docSnap.id), {
+        await docSnap.ref.update({
           status: "paid",
           paid_amount: transferAmount,
           payment_ref: refNo,
-          paid_at: serverTimestamp(),
-          updated_at: serverTimestamp(),
+          paid_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
         });
-        await addDoc(collection(db, "audit_logs"), {
+        await adminDb.collection("audit_logs").add({
           action: "MERCH_SEPAY_AUTO_PAID",
           target: orderCode,
           details: `SePay tự xác nhận đơn #${orderCode} (+${transferAmount.toLocaleString("vi-VN")}đ, ref ${refNo})`,
-          created_at: serverTimestamp(),
+          created_at: FieldValue.serverTimestamp(),
         }).catch(() => {});
 
         return NextResponse.json({ ok: true, matched: true, orderCode, transferAmount });
