@@ -10,8 +10,8 @@ import {
   Mail,
   MailCheck,
   MapPin,
-  Plus,
   ShieldCheck,
+  ShoppingBag,
   Star,
   X,
 } from "lucide-react";
@@ -1443,10 +1443,11 @@ export function AccountClient() {
                         <button
                           type="button"
                           onClick={() => addToCart(p)}
-                          aria-label={`Thêm ${p.name}`}
-                          className="w-8 h-8 rounded-full bg-forest hover:bg-terra text-stonebg flex items-center justify-center cursor-pointer transition"
+                          aria-label={`Thêm ${p.name} vào giỏ hàng`}
+                          title="Thêm vào giỏ hàng"
+                          className="w-8 h-8 rounded-sm bg-forest hover:bg-terra active:scale-95 text-stonebg flex items-center justify-center cursor-pointer transition-all duration-200"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <ShoppingBag className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"

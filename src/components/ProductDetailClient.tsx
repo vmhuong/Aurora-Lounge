@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Coins, Heart, Plus, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
+import { Coins, Heart, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
 import type { MerchProduct } from "@/lib/types";
 import { formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
@@ -303,10 +303,11 @@ export function ProductDetailClient({
                 <button
                   type="button"
                   onClick={() => addToCart(rp)}
-                  aria-label={`Thêm ${rp.name}`}
-                  className="w-7 h-7 rounded-full bg-forest text-stonebg flex items-center justify-center cursor-pointer hover:bg-terra transition shrink-0"
+                  aria-label={`Thêm ${rp.name} vào giỏ hàng`}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-sm bg-forest hover:bg-terra active:scale-95 text-stonebg text-[10.5px] font-semibold cursor-pointer transition-all duration-200 shrink-0"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <ShoppingBag className="w-3 h-3" />
+                  <span>Thêm</span>
                 </button>
               </div>
             </article>
