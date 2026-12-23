@@ -45,7 +45,7 @@ interface OrderDoc {
   shipping_address?: string;
   pickup_slot?: string;
   note?: string;
-  items?: { name: string; variant: string; qty: number; price: number; img?: string }[];
+  items?: { id?: string; name: string; variant: string; qty: number; price: number; img?: string }[];
   subtotal?: number;
   shipping_fee?: number;
   points_used?: number;
@@ -69,7 +69,7 @@ const STEPS = [
 ];
 
 export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
-  const { showToast, user, authLoading } = useApp();
+  const { showToast, user, authLoading, addToCart, setCartOpen } = useApp();
   const [order, setOrder] = useState<OrderDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [bankConfig, setBankConfig] = useState<BankConfig>(DEFAULT_BANK_CONFIG);
@@ -331,12 +331,45 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
           ) : order.status === "cancelled" ? (
             <div className="py-6 space-y-3 text-xs text-forest/70">
               <p>Đơn hàng đã hủy — không cần chuyển khoản.</p>
-              <Link
-                href="/mer"
-                className="inline-flex h-10 px-6 rounded-sm bg-forest text-stonebg font-semibold items-center"
+              <button
+                type="button"
+                onClick={() => {
+                  const list = order.items || [];
+                  if (list.length === 0) {
+                    showToast("Đơn hàng chưa có thông tin sản phẩm để mua lại.");
+                    return;
+                  }
+                  list.forEach((it) => {
+                    addToCart(
+                      {
+                        id: it.id || it.name,
+                        slug: it.id || "",
+                        num: "",
+                        name: it.name,
+                        cat: "coffee",
+                        catLabel: "Merchandise",
+                        price: Number(it.price) || 0,
+                        stock: 99,
+                        rating: 5,
+                        img: it.img || "",
+                        gallery: it.img ? [it.img] : [],
+                        variants: it.variant ? [it.variant] : [],
+                        desc: "",
+                        story: "",
+                        specs: [],
+                        reviews: [],
+                      },
+                      it.variant || undefined,
+                      Number(it.qty) || 1
+                    );
+                  });
+                  setCartOpen(true);
+                  showToast(`Đã thêm ${list.length} sản phẩm vào giỏ hàng!`);
+                }}
+                className="inline-flex h-10 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg font-semibold items-center cursor-pointer transition"
               >
                 Mua lại sản phẩm
-              </Link>
+              </button>
             </div>
           ) : (
             <div className="py-8 space-y-3">

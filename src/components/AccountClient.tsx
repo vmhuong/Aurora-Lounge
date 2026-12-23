@@ -39,7 +39,7 @@ interface MerchOrderRow {
   status: string;
   total: number;
   delivery_method: string;
-  items: { id: string; name: string; variant: string; qty: number }[];
+  items: { id: string; name: string; variant: string; qty: number; price?: number; img?: string }[];
   createdAtMs: number;
 }
 
@@ -117,6 +117,7 @@ export function AccountClient() {
     wishlist,
     toggleWishlist,
     addToCart,
+    setCartOpen,
   } = useApp();
 
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login");
@@ -126,6 +127,7 @@ export function AccountClient() {
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<MerchOrderRow | null>(null);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
@@ -622,6 +624,41 @@ export function AccountClient() {
     }
   };
 
+  const handleReorder = (order: MerchOrderRow) => {
+    const orderItems = order.items || [];
+    if (orderItems.length === 0) {
+      showToast("Không tìm thấy sản phẩm trong đơn này.");
+      return;
+    }
+    orderItems.forEach((it) => {
+      const matched = allProducts.find((p) => p.id === it.id || p.name === it.name);
+      addToCart(
+        matched || {
+          id: it.id || it.name,
+          slug: it.id || "",
+          num: "",
+          name: it.name,
+          cat: "coffee",
+          catLabel: "Merchandise",
+          price: Number(it.price) || 0,
+          stock: 99,
+          rating: 5,
+          img: it.img || "",
+          gallery: it.img ? [it.img] : [],
+          variants: it.variant ? [it.variant] : [],
+          desc: "",
+          story: "",
+          specs: [],
+          reviews: [],
+        },
+        it.variant || undefined,
+        Number(it.qty) || 1
+      );
+    });
+    setCartOpen(true);
+    showToast(`Đã thêm ${orderItems.length} sản phẩm từ đơn #${order.order_code} vào giỏ hàng!`);
+  };
+
   const handleCancelOrder = async (order: MerchOrderRow) => {
     if (!db) return;
     const isPaidRequest = order.status === "paid";
@@ -636,6 +673,7 @@ export function AccountClient() {
     if (!isPaidRequest) {
       await refundOrderStock(order.id);
     }
+    setCancelOrderTarget(null);
     showToast(
       isPaidRequest
         ? `Đã gửi yêu cầu hủy đơn ${order.order_code}!`
@@ -947,9 +985,9 @@ export function AccountClient() {
           {[
             { key: "link", label: "Liên kết SĐT tại quán" },
             { key: "bookings", label: `Đặt bàn của tôi (${myBookings.length})` },
-            { key: "dine", label: `Lịch sử sử dụng (${dineOrders.length})` },
             { key: "merch", label: `Đơn Mer & Đánh giá (${merchOrders.length})` },
             { key: "wishlist", label: `Sản phẩm yêu thích (${wishlist.length})` },
+            { key: "dine", label: `Lịch sử sử dụng (${dineOrders.length})` },
           ].map((t) => (
             <button
               key={t.key}
@@ -1465,7 +1503,7 @@ export function AccountClient() {
                       {(o.status === "pending_payment" || o.status === "paid") && (
                         <button
                           type="button"
-                          onClick={() => handleCancelOrder(o)}
+                          onClick={() => setCancelOrderTarget(o)}
                           className={`px-4 py-1.5 rounded-sm font-semibold cursor-pointer transition ${
                             o.status === "paid"
                               ? "border border-amber-300 text-amber-800 hover:bg-amber-50"
@@ -1473,6 +1511,15 @@ export function AccountClient() {
                           }`}
                         >
                           {o.status === "paid" ? "Yêu cầu hủy" : "Hủy đơn"}
+                        </button>
+                      )}
+                      {(o.status === "cancelled" || o.status === "completed") && (o.items || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleReorder(o)}
+                          className="px-4 py-1.5 rounded-sm bg-forest hover:bg-terra text-stonebg font-semibold cursor-pointer transition"
+                        >
+                          Mua lại
                         </button>
                       )}
                       {o.status === "completed" && firstItem && (
@@ -1499,6 +1546,53 @@ export function AccountClient() {
           </div>
         )}
       </div>
+
+      {/* Cancel Order Confirmation Modal */}
+      {cancelOrderTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCancelOrderTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-stonebg rounded-md w-full max-w-sm p-6 shadow-2xl space-y-4 border border-forest/10">
+            <h3 className="font-grotesk font-bold text-xl text-forest">
+              {cancelOrderTarget.status === "paid"
+                ? "Xác nhận yêu cầu hủy đơn"
+                : "Xác nhận hủy đơn hàng"}
+            </h3>
+            <p className="text-xs text-forest/70 leading-relaxed">
+              {cancelOrderTarget.status === "paid" ? (
+                <>
+                  Bạn chắc chắn muốn gửi yêu cầu hủy đơn{" "}
+                  <strong>#{cancelOrderTarget.order_code}</strong>? Nhân viên quán sẽ liên hệ hoàn tiền theo thông tin đơn hàng.
+                </>
+              ) : (
+                <>
+                  Bạn chắc chắn muốn hủy đơn{" "}
+                  <strong>#{cancelOrderTarget.order_code}</strong>? Tồn kho sản phẩm sẽ được hoàn lại ngay.
+                </>
+              )}
+            </p>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCancelOrderTarget(null)}
+                className="flex-1 h-10 rounded-sm bg-white border border-forest/15 text-xs font-semibold cursor-pointer hover:bg-forest/5 transition"
+              >
+                Giữ lại đơn
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCancelOrder(cancelOrderTarget)}
+                className="flex-1 h-10 rounded-sm bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer transition"
+              >
+                {cancelOrderTarget.status === "paid" ? "Gửi yêu cầu hủy" : "Xác nhận hủy"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Logout Confirmation Modal */}
       {logoutConfirmOpen && (
