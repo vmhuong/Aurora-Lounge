@@ -436,9 +436,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : "";
       const selectedVariant = variant || defaultMultiLabel || varOpts[0]?.label || "Tiêu chuẩn";
       const matchedOpt = varOpts.find((vo) => vo.label === selectedVariant);
+      const matchedSale = product.salePrices?.[selectedVariant];
       const unitPrice =
         typeof overridePrice === "number" && overridePrice > 0
           ? overridePrice
+          : matchedSale && matchedSale.salePrice > 0
+          ? matchedSale.salePrice
           : matchedOpt && typeof matchedOpt.price === "number" && matchedOpt.price > 0
           ? matchedOpt.price
           : product.price;

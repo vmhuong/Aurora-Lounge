@@ -29,12 +29,50 @@ function toIsoDate(val: unknown): string {
 export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
   if (!db) return [];
   try {
-    const [snap, revSnap] = await Promise.all([
+    const [snap, revSnap, salesSnap] = await Promise.all([
       getDocs(collection(db, "merch_products")),
       getDocs(query(collection(db, "merch_reviews"), where("approved", "==", true))).catch(
         () => null
       ),
+      getDocs(query(collection(db, "merch_sales"), where("active", "==", true))).catch(
+        () => null
+      ),
     ]);
+
+    // Build active sale lookup map: product_id -> variant -> { salePrice, origPrice, percent, campaignName }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const salesByProduct: Record<
+      string,
+      Record<string, { salePrice: number; origPrice: number; percent?: number; campaignName?: string }>
+    > = {};
+    if (salesSnap) {
+      salesSnap.docs.forEach((sd) => {
+        const s = sd.data();
+        const start = String(s.start_date || "");
+        const end = String(s.end_date || "");
+        if (start && todayStr < start) return;
+        if (end && todayStr > end) return;
+        const pct = s.mode === "percent" ? Number(s.percent) || 0 : 0;
+        const list = Array.isArray(s.items) ? s.items : [];
+        list.forEach((it: Record<string, unknown>) => {
+          const pid = String(it.product_id || "");
+          const vLabel = String(it.variant || "Tiêu chuẩn");
+          const orig = Number(it.orig_price) || 0;
+          const sp = Number(it.sale_price) || 0;
+          if (!pid || sp <= 0) return;
+          if (!salesByProduct[pid]) salesByProduct[pid] = {};
+          const existing = salesByProduct[pid][vLabel];
+          if (!existing || sp < existing.salePrice) {
+            salesByProduct[pid][vLabel] = {
+              salePrice: sp,
+              origPrice: orig > 0 ? orig : sp,
+              percent: pct > 0 ? pct : orig > sp ? Math.round(((orig - sp) / orig) * 100) : undefined,
+              campaignName: String(s.name || ""),
+            };
+          }
+        });
+      });
+    }
 
     const reviewsByProduct: Record<string, ProductReview[]> = {};
     if (revSnap) {
@@ -174,12 +212,26 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
       const pricedOpts = variantOptions
         .map((v) => v.price)
         .filter((p): p is number => typeof p === "number" && p > 0);
+      const allVariantPrices = [
+        ...comboPrices,
+        ...optionGroups.flatMap((g) =>
+          g.values.map((v) => Number(v.price) || 0).filter((n) => n > 0)
+        ),
+        ...pricedOpts,
+      ];
       const displayPrice =
-        comboPrices.length > 0
-          ? Math.min(...comboPrices)
-          : pricedOpts.length > 0
-          ? Math.min(...pricedOpts)
-          : basePrice;
+        allVariantPrices.length > 0 ? Math.min(...allVariantPrices) : basePrice;
+      const maxPrice =
+        allVariantPrices.length > 0 ? Math.max(...allVariantPrices) : basePrice;
+
+      const prodSales = salesByProduct[docSnap.id];
+      const saleVals = prodSales ? Object.values(prodSales) : [];
+      const minSalePrice =
+        saleVals.length > 0 ? Math.min(...saleVals.map((sv) => sv.salePrice)) : undefined;
+      const maxSalePercent =
+        saleVals.length > 0
+          ? Math.max(...saleVals.map((sv) => sv.percent || 0))
+          : undefined;
 
       return {
         id: docSnap.id,
@@ -191,6 +243,10 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
         num: String(d.num || "99"),
         name: String(d.name || "Sản phẩm"),
         price: displayPrice,
+        maxPrice: maxPrice > displayPrice ? maxPrice : undefined,
+        salePrice: minSalePrice && minSalePrice < displayPrice ? minSalePrice : (minSalePrice && saleVals.length > 0 ? minSalePrice : undefined),
+        salePercent: maxSalePercent && maxSalePercent > 0 ? maxSalePercent : undefined,
+        salePrices: prodSales,
         stock: baseStock,
         rating: (() => {
           const pRevs = reviewsByProduct[docSnap.id] || [];

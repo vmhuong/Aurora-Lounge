@@ -46,6 +46,10 @@ export interface MerchProduct {
   num: string;
   name: string;
   price: number;
+  maxPrice?: number;
+  salePrice?: number;
+  salePercent?: number;
+  salePrices?: Record<string, { salePrice: number; origPrice: number; percent?: number; campaignName?: string }>;
   stock: number;
   rating: number;
   variants: string[];

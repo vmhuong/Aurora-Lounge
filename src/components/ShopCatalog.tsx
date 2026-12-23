@@ -107,10 +107,28 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
                   >
                     {p.name}
                   </Link>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-xs text-terra font-semibold">
-                      {formatVND(p.price)}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                    {p.salePrice && p.salePrice > 0 && p.salePrice < p.price ? (
+                      <>
+                        <span className="text-xs text-terra font-bold tabular-nums">
+                          {formatVND(p.salePrice)}
+                        </span>
+                        <span className="text-[10.5px] text-forest/40 line-through tabular-nums">
+                          {formatVND(p.price)}
+                        </span>
+                        {p.salePercent ? (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-terra/10 text-terra">
+                            -{p.salePercent}%
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span className="text-xs text-terra font-semibold tabular-nums">
+                        {p.maxPrice && p.maxPrice > p.price
+                          ? `${formatVND(p.price)} – ${formatVND(p.maxPrice)}`
+                          : formatVND(p.price)}
+                      </span>
+                    )}
                     {p.rating > 0 ? (
                       <span className="text-[11px] text-forest/55 inline-flex items-center gap-0.5">
                         <Star className="w-3 h-3 fill-ochre text-ochre" /> {p.rating}

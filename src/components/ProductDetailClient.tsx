@@ -71,6 +71,12 @@ export function ProductDetailClient({
     }
   }
 
+  const activeSale = product.salePrices?.[effectiveVariant];
+  const displayPrice =
+    activeSale && activeSale.salePrice > 0 && activeSale.salePrice < activePrice
+      ? activeSale.salePrice
+      : activePrice;
+
   const handleAdd = (openCart: boolean) => {
     addToCart(product, effectiveVariant, qty);
     if (openCart) setCartOpen(true);
@@ -149,10 +155,20 @@ export function ProductDetailClient({
                 />
               </button>
             </div>
-            <div className="flex items-baseline gap-3 mt-3">
+            <div className="flex flex-wrap items-baseline gap-2.5 mt-3">
               <span className="font-grotesk font-bold text-3xl text-terra tabular-nums">
-                {formatVND(activePrice)}
+                {formatVND(displayPrice)}
               </span>
+              {displayPrice < activePrice && (
+                <>
+                  <span className="text-sm text-forest/40 line-through tabular-nums">
+                    {formatVND(activePrice)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-sm bg-terra/10 text-terra text-xs font-bold">
+                    -{activeSale?.percent || Math.round(((activePrice - displayPrice) / activePrice) * 100)}%
+                  </span>
+                </>
+              )}
             </div>
             <p className="text-sm text-forest/75 leading-relaxed mt-4">{product.desc}</p>
           </div>

@@ -3,8 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Coins, ShieldCheck, Store, Truck } from "lucide-react";
-import { addDoc, collection, doc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { ArrowLeft, Coins, ShieldCheck, Store, Tag, Truck } from "lucide-react";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDocs,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
 import { reserveOrderStock } from "@/lib/stock";
@@ -30,16 +39,89 @@ export function CheckoutClient() {
   const [pickupSlot, setPickupSlot] = useState("Hôm nay · 16:00 – 18:00");
   const [note, setNote] = useState("");
   const [pointsToUse, setPointsToUse] = useState(0);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [voucherLoading, setVoucherLoading] = useState(false);
+  const [appliedVoucher, setAppliedVoucher] = useState<{
+    id: string;
+    code: string;
+    type: string;
+    value: number;
+    maxDiscount: number;
+    label: string;
+  } | null>(null);
+  const [voucherErr, setVoucherErr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
 
+  const voucherDiscount = (() => {
+    if (!appliedVoucher) return 0;
+    if (appliedVoucher.type === "percent") {
+      const raw = Math.round((subtotal * appliedVoucher.value) / 100);
+      return appliedVoucher.maxDiscount > 0 ? Math.min(raw, appliedVoucher.maxDiscount) : raw;
+    }
+    return Math.min(subtotal, Math.max(0, appliedVoucher.value));
+  })();
+
+  const afterVoucher = Math.max(0, subtotal - voucherDiscount);
   const maxPoints = user
-    ? Math.min(user.points, Math.floor(subtotal * MAX_POINTS_RATIO))
+    ? Math.min(user.points, Math.floor(afterVoucher * MAX_POINTS_RATIO))
     : 0;
   const clampedPoints = Math.min(Math.max(0, pointsToUse), maxPoints);
   const shippingFee = delivery === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
-  const total = Math.max(0, subtotal - clampedPoints) + shippingFee;
-  const estEarnPoints = Math.round(Math.max(0, subtotal - clampedPoints) * 0.05);
+  const total = Math.max(0, afterVoucher - clampedPoints) + shippingFee;
+  const estEarnPoints = Math.round(Math.max(0, afterVoucher - clampedPoints) * 0.05);
+
+  const handleApplyVoucher = async () => {
+    const code = voucherInput.trim().toUpperCase();
+    setVoucherErr("");
+    if (!code || !db) return;
+    setVoucherLoading(true);
+    try {
+      const snap = await getDocs(
+        query(collection(db, "voucher_codes"), where("code", "==", code))
+      );
+      if (snap.empty) {
+        setVoucherErr("Không tìm thấy mã ưu đãi này.");
+        return;
+      }
+      const d = snap.docs[0];
+      const v = d.data();
+      if (v.status !== "available") {
+        setVoucherErr("Mã ưu đãi này đã được sử dụng hoặc tạm khóa.");
+        return;
+      }
+      const scope = String(v.scope || "store").toLowerCase();
+      if (scope !== "merch" && scope !== "both") {
+        setVoucherErr("Mã này chỉ áp dụng tại quán, không dùng cho đơn Mer Online.");
+        return;
+      }
+      if (v.valid_to && typeof v.valid_to.toMillis === "function" && Date.now() > v.valid_to.toMillis()) {
+        setVoucherErr("Mã ưu đãi đã hết hạn.");
+        return;
+      }
+      const minBill = Number(v.min_bill) || 0;
+      if (subtotal < minBill) {
+        setVoucherErr(`Đơn hàng tối thiểu ${formatVND(minBill)} để áp dụng mã này.`);
+        return;
+      }
+      const vType = String(v.type || "fixed");
+      const vVal = Number(v.value) || 0;
+      const maxD = Number(v.max_discount) || 0;
+      setAppliedVoucher({
+        id: d.id,
+        code,
+        type: vType,
+        value: vVal,
+        maxDiscount: maxD,
+        label: vType === "percent" ? `Giảm ${vVal}%` : `Giảm ${formatVND(vVal)}`,
+      });
+      showToast(`Đã áp dụng mã ${code}!`);
+    } catch {
+      setVoucherErr("Không thể kiểm tra mã lúc này, vui lòng thử lại.");
+    } finally {
+      setVoucherLoading(false);
+    }
+  };
 
   // Auto-fill from user account (synced across devices)
   useEffect(() => {
@@ -150,6 +232,8 @@ export function CheckoutClient() {
         stock_reserved: true,
         stock_refunded: false,
         subtotal,
+        voucher_code: appliedVoucher ? appliedVoucher.code : "",
+        voucher_discount: voucherDiscount,
         shipping_fee: shippingFee,
         points_used: clampedPoints,
         total,
@@ -406,11 +490,63 @@ export function CheckoutClient() {
             )}
           </div>
 
+          {/* Voucher Input (Mer Online) */}
+          <div className="p-4 rounded-sm bg-stonebg space-y-2">
+            <div className="font-semibold flex items-center gap-1.5 text-forest">
+              <Tag className="w-4 h-4 text-terra" /> Mã giảm giá Mer Online
+            </div>
+            {appliedVoucher ? (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-sm bg-emerald-50 border border-emerald-200 text-xs">
+                <div>
+                  <strong className="font-mono text-emerald-800">{appliedVoucher.code}</strong>
+                  <span className="text-emerald-700 ml-1.5">· {appliedVoucher.label}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppliedVoucher(null);
+                    setVoucherInput("");
+                  }}
+                  className="text-red-600 font-semibold hover:underline cursor-pointer"
+                >
+                  Bỏ
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={voucherInput}
+                  onChange={(e) => setVoucherInput(e.target.value.toUpperCase())}
+                  placeholder="Nhập mã voucher..."
+                  className="flex-1 h-9 px-3 rounded-sm bg-white border border-forest/15 font-mono text-xs focus:outline-none focus:border-forest"
+                />
+                <button
+                  type="button"
+                  disabled={voucherLoading || !voucherInput.trim()}
+                  onClick={handleApplyVoucher}
+                  className="px-4 h-9 rounded-sm bg-forest hover:bg-terra disabled:opacity-50 text-stonebg text-xs font-semibold cursor-pointer transition shrink-0"
+                >
+                  {voucherLoading ? "..." : "Áp dụng"}
+                </button>
+              </div>
+            )}
+            {voucherErr && (
+              <p className="text-[11px] text-red-600 font-medium">{voucherErr}</p>
+            )}
+          </div>
+
           <div className="space-y-1.5 text-sm pt-2 border-t border-forest/10">
             <div className="flex justify-between text-forest/70">
               <span>Tiền hàng</span>
               <span>{formatVND(subtotal)}</span>
             </div>
+            {voucherDiscount > 0 && (
+              <div className="flex justify-between text-emerald-700 font-medium">
+                <span>Mã giảm giá ({appliedVoucher?.code})</span>
+                <span>-{formatVND(voucherDiscount)}</span>
+              </div>
+            )}
             {clampedPoints > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
                 <span>Trừ điểm</span>
