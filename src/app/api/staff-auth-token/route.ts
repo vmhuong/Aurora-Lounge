@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { getClientIp, getRateLimiter } from "@/lib/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -89,6 +90,16 @@ export async function POST(req: Request) {
     const pass = String(body?.password || body?.pin || "").trim();
     const platformReq = String(body?.platform || "web").toLowerCase();
     const rateKey = `${clientIp}:${inputId || "token"}`;
+    const redisLimiter = getRateLimiter("staff-login", 10, "5 m");
+    if (redisLimiter) {
+      const { success } = await redisLimiter.limit(rateKey);
+      if (!success) {
+        return NextResponse.json(
+          { error: "Bạn đã thử quá nhiều lần. Vui lòng đợi 5 phút rồi thử lại." },
+          { status: 429, headers: CORS_HEADERS }
+        );
+      }
+    }
     if (!checkRateLimit(rateKey)) {
       return NextResponse.json(
         { error: "Bạn đã thử sai quá nhiều lần. Vui lòng đợi 5 phút rồi thử lại." },

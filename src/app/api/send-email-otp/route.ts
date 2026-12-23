@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
+import { getClientIp, getRateLimiter } from "@/lib/redis";
 
 export const runtime = "nodejs";
 
@@ -39,6 +40,17 @@ export async function POST(req: Request) {
     }
     if (!phone || phone.length < 9 || phone.length > 15) {
       return NextResponse.json({ error: "Số điện thoại không hợp lệ." }, { status: 400 });
+    }
+
+    const otpLimiter = getRateLimiter("email-otp", 5, "10 m");
+    if (otpLimiter) {
+      const { success } = await otpLimiter.limit(`${getClientIp(req)}:${email}`);
+      if (!success) {
+        return NextResponse.json(
+          { error: "Bạn đã yêu cầu OTP quá nhiều lần. Vui lòng đợi 10 phút rồi thử lại." },
+          { status: 429 }
+        );
+      }
     }
 
     const smtpUser = process.env.SMTP_USER?.trim();

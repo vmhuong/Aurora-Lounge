@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { claimIdempotencyKey } from "@/lib/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,15 @@ export async function POST(req: Request) {
 
     if (transferType !== "in" || transferAmount <= 0) {
       return NextResponse.json({ ok: true, ignored: true });
+    }
+
+    // Chống xử lý trùng webhook nếu SePay gửi lại cùng referenceCode trong 24h
+    const rawRef = String(tx?.referenceCode || tx?.reference_number || tx?.id || "").trim();
+    if (rawRef) {
+      const isFirst = await claimIdempotencyKey(`sepay:${rawRef}`, 86400);
+      if (!isFirst) {
+        return NextResponse.json({ ok: true, duplicate: true, ref: rawRef });
+      }
     }
 
     const { adminDb } = await getAdminServices();

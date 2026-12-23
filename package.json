@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@types/nodemailer": "^8.0.2",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "firebase": "^13.5.1",
     "firebase-admin": "^12.7.0",
     "lucide-react": "^1.94.0",

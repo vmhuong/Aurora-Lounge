@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
+import { getClientIp, getRateLimiter } from "@/lib/redis";
 
 export const runtime = "nodejs";
 
@@ -51,6 +52,17 @@ export async function POST(req: Request) {
         { error: "Ngày hoặc giờ đặt bàn không hợp lệ." },
         { status: 400 }
       );
+    }
+
+    const bookingLimiter = getRateLimiter("create-booking", 10, "10 m");
+    if (bookingLimiter) {
+      const { success } = await bookingLimiter.limit(getClientIp(req));
+      if (!success) {
+        return NextResponse.json(
+          { error: "Bạn thao tác đặt bàn quá nhanh. Vui lòng thử lại sau ít phút." },
+          { status: 429 }
+        );
+      }
     }
 
     const { adminDb: db } = await getAdminServices();
