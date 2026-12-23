@@ -87,35 +87,27 @@ export async function POST(req: Request) {
       let matchedPlatform = "web";
       let matchedStatus = "active";
 
-      // Check 'staff' collection by email
-      const staffSnap = await adminDb.collection("staff").get();
-      for (const docSnap of staffSnap.docs) {
+      // Fast targeted lookup in 'staff' and 'admins' in parallel (instead of full collection scans)
+      const [staffByEmailSnap, adminsByEmailSnap] = await Promise.all([
+        adminDb.collection("staff").where("email", "==", email).limit(1).get(),
+        adminDb.collection("admins").where("email", "==", email).limit(1).get(),
+      ]);
+
+      if (!staffByEmailSnap.empty) {
+        const docSnap = staffByEmailSnap.docs[0];
         const s = docSnap.data() || {};
-        if (s.email && String(s.email).toLowerCase() === email) {
-          matchedId = docSnap.id;
-          matchedRole = String(s.role || "staff").trim().toLowerCase();
-          matchedName = String(s.name || s.username || matchedName);
-          matchedPlatform = String(s.platform || "web");
-          matchedStatus = String(s.status || "active");
-          break;
-        }
-      }
-
-      // Check 'admins' collection or owner admin email fallback
-      if (!matchedRole) {
-        const adminsSnap = await adminDb.collection("admins").get();
-        for (const docSnap of adminsSnap.docs) {
-          const a = docSnap.data() || {};
-          if (a.email && String(a.email).toLowerCase() === email) {
-            matchedId = docSnap.id;
-            matchedRole = String(a.role || "admin").trim().toLowerCase();
-            matchedName = String(a.name || matchedName);
-            break;
-          }
-        }
-      }
-
-      if (!matchedRole && OWNER_ADMIN_EMAILS.has(email)) {
+        matchedId = docSnap.id;
+        matchedRole = String(s.role || "staff").trim().toLowerCase();
+        matchedName = String(s.name || s.username || matchedName);
+        matchedPlatform = String(s.platform || "web");
+        matchedStatus = String(s.status || "active");
+      } else if (!adminsByEmailSnap.empty) {
+        const docSnap = adminsByEmailSnap.docs[0];
+        const a = docSnap.data() || {};
+        matchedId = docSnap.id;
+        matchedRole = String(a.role || "admin").trim().toLowerCase();
+        matchedName = String(a.name || matchedName);
+      } else if (OWNER_ADMIN_EMAILS.has(email)) {
         matchedRole = "admin";
         matchedName = decoded.name || "Vũ Mạnh Hưởng";
       }
@@ -172,17 +164,24 @@ export async function POST(req: Request) {
     }
 
     const { adminAuth, adminDb } = await getAdminServices();
-    const staffSnap = await adminDb.collection("staff").get();
     const inputHash = hashStaffPin(pass);
+
+    const [byUserSnap, byEmailSnap] = await Promise.all([
+      adminDb.collection("staff").where("username", "==", inputId).limit(5).get(),
+      inputId.includes("@")
+        ? adminDb.collection("staff").where("email", "==", inputId).limit(5).get()
+        : Promise.resolve(null),
+    ]);
+
+    const candidateDocs = [
+      ...byUserSnap.docs,
+      ...(byEmailSnap ? byEmailSnap.docs : []),
+    ];
 
     let matchedId = "";
     let matchedData: FirebaseFirestore.DocumentData | null = null;
-    for (const docSnap of staffSnap.docs) {
+    for (const docSnap of candidateDocs) {
       const s = docSnap.data() || {};
-      const matchEmail = s.email && String(s.email).toLowerCase() === inputId;
-      const matchUser = s.username && String(s.username).toLowerCase() === inputId;
-      if (!matchEmail && !matchUser) continue;
-
       const matchHash = s.pin_hash && s.pin_hash === inputHash;
       const matchPlain =
         String(s.pin ?? "") === pass || String(s.password ?? "") === pass;

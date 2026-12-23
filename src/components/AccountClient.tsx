@@ -320,7 +320,7 @@ export function AccountClient() {
               rawStatus === "transferred" ||
               rawStatus === "merged" ||
               rawStatus === "cancelled";
-            if (total <= 0 || isTransferred) return null;
+            if (isTransferred) return null;
 
             const tsMs =
               d.created_at && typeof d.created_at.toMillis === "function"
