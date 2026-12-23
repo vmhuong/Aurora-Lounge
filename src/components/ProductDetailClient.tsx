@@ -129,8 +129,8 @@ export function ProductDetailClient({
           <div>
             <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-widest">
               <span className="text-terra">{product.catLabel}</span>
-              <span className="text-emerald-700 font-semibold">
-                ● Còn {activeStock} sản phẩm
+              <span className={activeStock > 0 ? "text-emerald-700 font-semibold" : "text-rose-600 font-semibold"}>
+                {activeStock > 0 ? `● Còn ${activeStock} sản phẩm` : "● Tạm hết hàng"}
               </span>
             </div>
             <div className="flex items-start justify-between gap-3 mt-2">
@@ -225,6 +225,7 @@ export function ProductDetailClient({
                 <div className="flex flex-wrap gap-2">
                   {variantOptions.map((vo) => {
                     const isActive = vo.label === variant;
+                    const optOut = typeof vo.stock === "number" && vo.stock <= 0;
                     const hasCustomPrice =
                       typeof vo.price === "number" && vo.price > 0 && vo.price !== product.price;
                     return (
@@ -233,13 +234,20 @@ export function ProductDetailClient({
                         type="button"
                         onClick={() => setVariant(vo.label)}
                         className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 ${
-                          isActive
+                          optOut
+                            ? isActive
+                              ? "bg-forest/55 text-stonebg/85 line-through"
+                              : "bg-stonebg/60 border border-dashed border-forest/20 text-forest/40 line-through hover:border-forest/40"
+                            : isActive
                             ? "bg-forest text-stonebg shadow-sm"
                             : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
                         }`}
                       >
                         <span>{vo.label}</span>
-                        {hasCustomPrice && (
+                        {optOut && (
+                          <span className="text-[10px] font-normal no-underline">(Hết)</span>
+                        )}
+                        {!optOut && hasCustomPrice && (
                           <span
                             className={`text-[10.5px] font-normal ${
                               isActive ? "text-ochre" : "text-terra"
@@ -268,27 +276,31 @@ export function ProductDetailClient({
               <span className="w-9 text-center font-grotesk font-bold text-sm">{qty}</span>
               <button
                 type="button"
-                onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
-                className="w-8 h-8 rounded-full hover:bg-forest/10 flex items-center justify-center font-bold cursor-pointer"
+                disabled={activeStock <= 0}
+                onClick={() => setQty((q) => Math.min(Math.max(1, activeStock), q + 1))}
+                className="w-8 h-8 rounded-full hover:bg-forest/10 flex items-center justify-center font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 +
               </button>
             </div>
             <button
               type="button"
+              disabled={activeStock <= 0}
               onClick={() => handleAdd(false)}
-              className="flex-1 h-12 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
+              className="flex-1 h-12 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-forest"
             >
-              <ShoppingBag className="w-4 h-4" /> Thêm vào giỏ
+              <ShoppingBag className="w-4 h-4" />{" "}
+              {activeStock <= 0 ? "Biến thể này đã hết hàng" : "Thêm vào giỏ"}
             </button>
           </div>
 
           <button
             type="button"
+            disabled={activeStock <= 0}
             onClick={() => handleAdd(true)}
-            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition"
+            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            Mua ngay · Thanh toán VietQR
+            {activeStock <= 0 ? "Tạm hết hàng" : "Mua ngay · Thanh toán VietQR"}
           </button>
 
           <div className="pt-5 border-t border-forest/10 grid grid-cols-2 gap-3 text-[11px] text-forest/75">
