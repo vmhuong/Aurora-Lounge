@@ -947,7 +947,7 @@ export function AccountClient() {
           {[
             { key: "link", label: "Liên kết SĐT tại quán" },
             { key: "bookings", label: `Đặt bàn của tôi (${myBookings.length})` },
-            { key: "dine", label: `Lịch sử thưởng thức (${dineOrders.length})` },
+            { key: "dine", label: `Lịch sử sử dụng (${dineOrders.length})` },
             { key: "merch", label: `Đơn Mer & Đánh giá (${merchOrders.length})` },
             { key: "wishlist", label: `Sản phẩm yêu thích (${wishlist.length})` },
           ].map((t) => (
@@ -1112,7 +1112,7 @@ export function AccountClient() {
         {tab === "dine" && (
           <div className="space-y-3">
             <h2 className="font-grotesk font-bold text-2xl mb-2">
-              Lịch sử thưởng thức tại quán
+              Lịch sử sử dụng tại quán
             </h2>
             {!user.linkedPhone ? (
               <p className="text-xs text-forest/65">
@@ -1144,19 +1144,23 @@ export function AccountClient() {
                             {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
                             {o.dateLabel ? ` · ${o.dateLabel}` : ""}
                           </strong>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
-                              {o.itemsSummary}
-                            </span>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-forest/60">
+                            <span>{o.itemsSummary}</span>
                             {o.points_earned ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-600/10 text-emerald-800 text-[11px] font-semibold tabular-nums">
-                                +{o.points_earned.toLocaleString("vi-VN")} điểm
-                              </span>
+                              <>
+                                <span className="text-forest/25">·</span>
+                                <span className="font-medium text-forest/80 tabular-nums">
+                                  +{o.points_earned.toLocaleString("vi-VN")} điểm
+                                </span>
+                              </>
                             ) : null}
                             {o.points_used ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold tabular-nums">
-                                -{o.points_used.toLocaleString("vi-VN")} điểm
-                              </span>
+                              <>
+                                <span className="text-forest/25">·</span>
+                                <span className="font-medium text-terra tabular-nums">
+                                  -{o.points_used.toLocaleString("vi-VN")} điểm
+                                </span>
+                              </>
                             ) : null}
                           </div>
                         </div>
