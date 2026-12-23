@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ZONES } from "@/lib/catalog";
+import { useFloorplans } from "@/lib/useFloorplans";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 
 export function HeroLiveMap() {
+  const zones = useFloorplans();
   const [zoneKey, setZoneKey] = useState<ZoneKey>("A");
   const [selected, setSelected] = useState<TableSpot | null>(null);
-  const zone = ZONES[zoneKey];
+  const zone = zones[zoneKey];
 
   const handleZoneChange = (k: ZoneKey) => {
     setZoneKey(k);
@@ -64,7 +65,7 @@ export function HeroLiveMap() {
                 zoneKey === k ? "bg-terra text-white" : "text-stonebg/80 hover:text-white"
               }`}
             >
-              {ZONES[k].tabLabel}
+              {zones[k].tabLabel}
             </button>
           ))}
         </div>

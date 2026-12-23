@@ -10,7 +10,7 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { ZONES } from "@/lib/catalog";
+import { useFloorplans } from "@/lib/useFloorplans";
 import { formatEventDate, normalizePhone } from "@/lib/format";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 import { useApp } from "./AppProvider";
@@ -35,10 +35,11 @@ export function BookingStudio({
   initialEventTitle?: string;
 }) {
   const { showToast, user } = useApp();
+  const zones = useFloorplans();
   const [zoneKey, setZoneKey] = useState<ZoneKey>(initialZone);
   const [selected, setSelected] = useState<TableSpot | null>(() => {
     if (!initialSpotId) return null;
-    return ZONES[initialZone].spots.find((s) => s.id === initialSpotId) || null;
+    return zones[initialZone].spots.find((s) => s.id === initialSpotId) || null;
   });
   const [date, setDate] = useState(() =>
     initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
@@ -180,7 +181,7 @@ export function BookingStudio({
     closedInfo?.message ||
     "Aurora tạm đóng cửa / ngừng nhận đặt bàn trong ngày này. Mong bạn chọn ngày khác nhé!";
 
-  const zone = ZONES[zoneKey];
+  const zone = zones[zoneKey];
   const [h, m] = time.split(":").map(Number);
   const reqMins = (h || 0) * 60 + (m || 0);
 
@@ -291,7 +292,7 @@ export function BookingStudio({
             <div className="leading-relaxed">
               Đang giữ chỗ cho sự kiện{" "}
               <strong className="text-ochre">{eventBanner}</strong> · Đã chọn sẵn{" "}
-              <strong>{ZONES[zoneKey].tabLabel}</strong> ·{" "}
+              <strong>{zones[zoneKey].tabLabel}</strong> ·{" "}
               <strong>{formatEventDate(date)}</strong> lúc{" "}
               <strong>{time}</strong>. Bạn chỉ cần bấm chấm xanh chọn bàn trống!
             </div>
@@ -331,7 +332,7 @@ export function BookingStudio({
                   zoneKey === k ? "bg-forest text-stonebg" : "text-forest/70 hover:text-forest"
                 }`}
               >
-                {ZONES[k].tabLabel}
+                {zones[k].tabLabel}
               </button>
             ))}
           </div>
