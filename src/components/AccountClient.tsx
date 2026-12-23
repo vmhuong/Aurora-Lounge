@@ -43,12 +43,26 @@ interface MerchOrderRow {
   createdAtMs: number;
 }
 
+interface DineOrderItem {
+  id: string;
+  name: string;
+  qty: number;
+  price: number;
+  note?: string;
+}
+
 interface DineOrderRow {
   id: string;
   table_id: string;
   total: number;
+  subtotal?: number;
+  discount?: number;
+  points_used?: number;
+  voucher_code?: string;
+  payment_method?: string;
   dateLabel: string;
   itemsSummary: string;
+  inlineItems?: DineOrderItem[];
 }
 
 interface BookingRow {
@@ -126,6 +140,9 @@ export function AccountClient() {
   } | null>(null);
   const [merchOrders, setMerchOrders] = useState<MerchOrderRow[]>([]);
   const [dineOrders, setDineOrders] = useState<DineOrderRow[]>([]);
+  const [expandedDineId, setExpandedDineId] = useState<string | null>(null);
+  const [dineItemsCache, setDineItemsCache] = useState<Record<string, DineOrderItem[]>>({});
+  const [dineItemsLoading, setDineItemsLoading] = useState<string | null>(null);
   const [myBookings, setMyBookings] = useState<BookingRow[]>([]);
   const [allProducts, setAllProducts] = useState<MerchProduct[]>([]);
   const [reviewTarget, setReviewTarget] = useState<{
@@ -325,14 +342,36 @@ export function AccountClient() {
               rawNote &&
               rawNote.toLowerCase() !== rawStatus &&
               !rawNote.toLowerCase().includes("chuyển");
+            const rawPayMethod = String(d.payment_method || "").toLowerCase();
+            const payMethodLabel =
+              rawPayMethod === "cash" || rawPayMethod === "tien_mat"
+                ? "Tiền mặt"
+                : rawPayMethod === "transfer" || rawPayMethod === "bank" || rawPayMethod === "vietqr" || rawPayMethod === "sepay"
+                ? "Chuyển khoản"
+                : rawPayMethod || "";
+            const inlineItems: DineOrderItem[] = Array.isArray(d.items)
+              ? d.items.map((it: Record<string, unknown>, idx: number) => ({
+                  id: String(it.id || idx),
+                  name: String(it.name || it.dish_name || it.title || "Món"),
+                  qty: Number(it.qty ?? it.quantity ?? 1) || 1,
+                  price: Number(it.price ?? it.unit_price ?? 0) || 0,
+                  note: it.note ? String(it.note) : undefined,
+                }))
+              : [];
             return {
               tsMs,
               row: {
                 id: docSnap.id,
                 table_id: cleanTable,
                 total,
+                subtotal: Number(d.subtotal ?? d.sub_total ?? 0) || undefined,
+                discount: Number(d.discount ?? d.discount_amount ?? 0) || undefined,
+                points_used: Number(d.points_used ?? 0) || undefined,
+                voucher_code: d.voucher_code ? String(d.voucher_code) : undefined,
+                payment_method: payMethodLabel || undefined,
                 dateLabel: dt,
                 itemsSummary: showNote ? `${statusLabel} · ${rawNote}` : statusLabel,
+                inlineItems: inlineItems.length > 0 ? inlineItems : undefined,
               } as DineOrderRow,
             };
           })
@@ -343,6 +382,48 @@ export function AccountClient() {
       })
       .catch(() => {});
   }, [user?.linkedPhone]);
+
+  const toggleDineOrderDetail = async (order: DineOrderRow) => {
+    if (expandedDineId === order.id) {
+      setExpandedDineId(null);
+      return;
+    }
+    setExpandedDineId(order.id);
+    if (dineItemsCache[order.id]) return;
+
+    if (order.inlineItems && order.inlineItems.length > 0) {
+      setDineItemsCache((prev) => ({ ...prev, [order.id]: order.inlineItems! }));
+      return;
+    }
+
+    if (!db) return;
+    setDineItemsLoading(order.id);
+    try {
+      const qItems = query(
+        collection(db, "order_items"),
+        where("order_id", "==", order.id)
+      );
+      const snap = await getDocs(qItems);
+      const items: DineOrderItem[] = snap.docs
+        .map((docSnap) => {
+          const it = docSnap.data();
+          if (String(it.status || "").toLowerCase() === "cancelled") return null;
+          return {
+            id: docSnap.id,
+            name: String(it.name || it.dish_name || it.title || "Món tại quán"),
+            qty: Number(it.qty ?? it.quantity ?? 1) || 1,
+            price: Number(it.price ?? it.unit_price ?? 0) || 0,
+            note: it.note ? String(it.note) : undefined,
+          } as DineOrderItem;
+        })
+        .filter((x): x is DineOrderItem => x !== null);
+      setDineItemsCache((prev) => ({ ...prev, [order.id]: items }));
+    } catch {
+      setDineItemsCache((prev) => ({ ...prev, [order.id]: [] }));
+    } finally {
+      setDineItemsLoading(null);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -962,25 +1043,119 @@ export function AccountClient() {
                 Chưa có hóa đơn nào gắn với số điện thoại {user.linkedPhone}.
               </p>
             ) : (
-              dineOrders.map((o) => (
-                <div
-                  key={o.id}
-                  className="p-4 rounded-sm bg-stonebg flex items-center justify-between gap-4 text-xs"
-                >
-                  <div>
-                    <strong className="text-sm text-forest">
-                      {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
-                      {o.dateLabel ? ` · ${o.dateLabel}` : ""}
-                    </strong>
-                    <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
-                      {o.itemsSummary}
-                    </div>
+              dineOrders.map((o) => {
+                const isOpen = expandedDineId === o.id;
+                const items = dineItemsCache[o.id];
+                const isLoadingItems = dineItemsLoading === o.id;
+                return (
+                  <div
+                    key={o.id}
+                    className="rounded-sm bg-stonebg border border-forest/10 overflow-hidden text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleDineOrderDetail(o)}
+                      className="w-full p-4 flex items-center justify-between gap-4 text-left hover:bg-forest/[0.03] transition cursor-pointer"
+                    >
+                      <div>
+                        <strong className="text-sm text-forest">
+                          {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
+                          {o.dateLabel ? ` · ${o.dateLabel}` : ""}
+                        </strong>
+                        <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                          {o.itemsSummary}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <strong className="text-sm font-grotesk text-forest block">
+                          {formatVND(o.total)}
+                        </strong>
+                        <span className="text-[11px] font-medium text-terra underline underline-offset-2">
+                          {isOpen ? "Ẩn chi tiết" : "Xem chi tiết"}
+                        </span>
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-4 pb-4 pt-3 border-t border-forest/10 bg-white/70 space-y-2.5">
+                        <div className="text-[11px] uppercase tracking-wider font-semibold text-forest/50">
+                          Chi tiết món đã gọi
+                        </div>
+                        {isLoadingItems ? (
+                          <div className="py-3 text-forest/55 text-xs">
+                            Đang tải chi tiết hóa đơn...
+                          </div>
+                        ) : !items || items.length === 0 ? (
+                          <div className="py-2 text-forest/55 text-xs">
+                            Hóa đơn này chưa có danh sách món chi tiết.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-forest/10">
+                            {items.map((it) => (
+                              <div
+                                key={it.id}
+                                className="py-2 flex items-start justify-between gap-3"
+                              >
+                                <div>
+                                  <div className="font-medium text-forest">
+                                    {it.name}{" "}
+                                    <span className="text-forest/55 font-normal">
+                                      × {it.qty}
+                                    </span>
+                                  </div>
+                                  {it.note && (
+                                    <div className="text-[11px] text-forest/55 mt-0.5">
+                                      Ghi chú: {it.note}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="font-medium text-forest whitespace-nowrap">
+                                  {it.price > 0 ? formatVND(it.price * it.qty) : "—"}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="pt-2 border-t border-forest/10 space-y-1 text-[11px] text-forest/70">
+                          {o.subtotal && o.subtotal !== o.total ? (
+                            <div className="flex justify-between">
+                              <span>Tạm tính</span>
+                              <span>{formatVND(o.subtotal)}</span>
+                            </div>
+                          ) : null}
+                          {o.discount && o.discount > 0 ? (
+                            <div className="flex justify-between text-emerald-700">
+                              <span>
+                                Giảm giá{o.voucher_code ? ` (${o.voucher_code})` : ""}
+                              </span>
+                              <span>-{formatVND(o.discount)}</span>
+                            </div>
+                          ) : null}
+                          {o.points_used && o.points_used > 0 ? (
+                            <div className="flex justify-between text-amber-700">
+                              <span>Điểm đã dùng</span>
+                              <span>-{formatVND(o.points_used)}</span>
+                            </div>
+                          ) : null}
+                          {o.payment_method ? (
+                            <div className="flex justify-between">
+                              <span>Thanh toán</span>
+                              <span className="font-medium text-forest">
+                                {o.payment_method}
+                              </span>
+                            </div>
+                          ) : null}
+                          <div className="flex justify-between pt-1 text-xs font-bold text-forest">
+                            <span>Tổng cộng</span>
+                            <span>{formatVND(o.total)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <strong className="text-sm font-grotesk text-forest whitespace-nowrap">
-                    {formatVND(o.total)}
-                  </strong>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
