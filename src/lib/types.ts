@@ -33,6 +33,11 @@ export interface VariantOption {
   stock?: number;
 }
 
+export interface ProductOptionGroup {
+  name: string;
+  values: VariantOption[];
+}
+
 export interface MerchProduct {
   id: string;
   slug: string;
@@ -45,6 +50,7 @@ export interface MerchProduct {
   rating: number;
   variants: string[];
   variantOptions?: VariantOption[];
+  optionGroups?: ProductOptionGroup[];
   img: string;
   gallery: string[];
   desc: string;
@@ -85,4 +91,5 @@ export interface CartItem {
   variant: string;
   qty: number;
   availableVariants?: VariantOption[];
+  availableGroups?: ProductOptionGroup[];
 }

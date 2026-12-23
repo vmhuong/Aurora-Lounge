@@ -76,7 +76,7 @@ interface AppContextValue {
   setUsePoints: (v: boolean) => void;
   addToCart: (product: MerchProduct, variant?: string, qty?: number) => void;
   changeQty: (index: number, delta: number) => void;
-  changeCartVariant: (index: number, newVariant: string) => void;
+  changeCartVariant: (index: number, newVariant: string, overridePrice?: number) => void;
   removeCartItems: (keys: string[]) => void;
   clearCart: () => void;
   selectedCartKeys: string[];
@@ -407,7 +407,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [cart]);
 
   const addToCart = useCallback(
-    (product: MerchProduct, variant?: string, qty = 1) => {
+    (product: MerchProduct, variant?: string, qty = 1, overridePrice?: number) => {
       const varOpts =
         product.variantOptions && product.variantOptions.length > 0
           ? product.variantOptions
@@ -415,10 +415,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               label,
               price: product.price,
             }));
-      const selectedVariant = variant || varOpts[0]?.label || "Tiêu chuẩn";
+      const defaultMultiLabel =
+        product.optionGroups && product.optionGroups.length > 0
+          ? product.optionGroups.map((g) => g.values[0]?.label).filter(Boolean).join(" · ")
+          : "";
+      const selectedVariant = variant || defaultMultiLabel || varOpts[0]?.label || "Tiêu chuẩn";
       const matchedOpt = varOpts.find((vo) => vo.label === selectedVariant);
       const unitPrice =
-        matchedOpt && typeof matchedOpt.price === "number" && matchedOpt.price > 0
+        typeof overridePrice === "number" && overridePrice > 0
+          ? overridePrice
+          : matchedOpt && typeof matchedOpt.price === "number" && matchedOpt.price > 0
           ? matchedOpt.price
           : product.price;
       const key = `${product.id}::${selectedVariant || ""}`;
@@ -432,6 +438,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             qty: next[idx].qty + qty,
             price: unitPrice,
             availableVariants: varOpts,
+            availableGroups: product.optionGroups,
           };
         } else {
           next = [
@@ -445,6 +452,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               variant: selectedVariant,
               qty,
               availableVariants: varOpts,
+              availableGroups: product.optionGroups,
             },
           ];
         }
@@ -458,14 +466,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const changeCartVariant = useCallback(
-    (index: number, newVariant: string) => {
+    (index: number, newVariant: string, overridePrice?: number) => {
       setCart((prev) => {
         const current = prev[index];
         if (!current || current.variant === newVariant) return prev;
         const opts = current.availableVariants || [];
         const matched = opts.find((vo) => vo.label === newVariant);
         const newPrice =
-          matched && typeof matched.price === "number" && matched.price > 0
+          typeof overridePrice === "number" && overridePrice > 0
+            ? overridePrice
+            : matched && typeof matched.price === "number" && matched.price > 0
             ? matched.price
             : current.price;
         const oldKey = `${current.id}::${current.variant || ""}`;

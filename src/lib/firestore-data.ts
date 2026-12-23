@@ -9,6 +9,7 @@ import {
 import { db } from "./firebase";
 import type {
   MerchProduct,
+  ProductOptionGroup,
   ProductReview,
   StoreEvent,
   StoreStory,
@@ -86,6 +87,44 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
         variantOptions = variants.map((label) => ({ label, price: basePrice }));
       }
 
+      // Parse multi-group variants (e.g. Màu sắc + Size) if configured in admin.html
+      let optionGroups: ProductOptionGroup[] = [];
+      const rawGroups = Array.isArray(d.option_groups)
+        ? d.option_groups
+        : Array.isArray(d.optionGroups)
+        ? d.optionGroups
+        : null;
+      if (rawGroups && rawGroups.length > 0) {
+        optionGroups = rawGroups
+          .map((g: unknown) => {
+            if (!g || typeof g !== "object") return null;
+            const grp = g as { name?: unknown; values?: unknown };
+            const gName = String(grp.name || "").trim();
+            if (!gName || !Array.isArray(grp.values)) return null;
+            const values: VariantOption[] = grp.values
+              .map((v: unknown) => {
+                if (typeof v === "string") {
+                  return v.trim() ? { label: v.trim() } : null;
+                }
+                if (!v || typeof v !== "object") return null;
+                const o = v as { label?: unknown; price?: unknown; stock?: unknown };
+                const label = String(o.label || "").trim();
+                if (!label) return null;
+                const opt: VariantOption = { label };
+                if (o.price !== undefined && o.price !== null && o.price !== "" && Number(o.price) > 0) {
+                  opt.price = Number(o.price);
+                }
+                if (o.stock !== undefined && o.stock !== null && o.stock !== "") {
+                  opt.stock = Number(o.stock);
+                }
+                return opt;
+              })
+              .filter((x): x is VariantOption => x !== null);
+            return values.length > 0 ? { name: gName, values } : null;
+          })
+          .filter((x): x is ProductOptionGroup => x !== null);
+      }
+
       const pricedOpts = variantOptions
         .map((v) => v.price)
         .filter((p): p is number => typeof p === "number" && p > 0);
@@ -105,6 +144,7 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
         rating: Number(d.rating) || 5.0,
         variants,
         variantOptions,
+        optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
         img: String(d.img || ""),
         gallery:
           Array.isArray(d.gallery) && d.gallery.length

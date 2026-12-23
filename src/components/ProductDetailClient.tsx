@@ -17,6 +17,17 @@ export function ProductDetailClient({
   const { addToCart, setCartOpen, toggleWishlist, isWishlisted } = useApp();
   const liked = isWishlisted(product.id);
   const [imgIdx, setImgIdx] = useState(0);
+  const optionGroups =
+    product.optionGroups && product.optionGroups.length > 0 ? product.optionGroups : null;
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    if (optionGroups) {
+      optionGroups.forEach((g) => {
+        if (g.values[0]) init[g.name] = g.values[0].label;
+      });
+    }
+    return init;
+  });
   const [variant, setVariant] = useState(product.variants[0]);
   const [qty, setQty] = useState(1);
 
@@ -24,18 +35,36 @@ export function ProductDetailClient({
     product.variantOptions && product.variantOptions.length > 0
       ? product.variantOptions
       : product.variants.map((label) => ({ label, price: product.price, stock: product.stock }));
-  const activeOption = variantOptions.find((vo) => vo.label === variant) || variantOptions[0];
-  const activePrice =
-    activeOption && typeof activeOption.price === "number" && activeOption.price > 0
-      ? activeOption.price
-      : product.price;
-  const activeStock =
-    activeOption && typeof activeOption.stock === "number"
-      ? activeOption.stock
-      : product.stock;
+
+  const effectiveVariant = optionGroups
+    ? optionGroups.map((g) => selectedByGroup[g.name] || g.values[0]?.label).filter(Boolean).join(" · ")
+    : variant;
+
+  let activePrice = product.price;
+  let activeStock = product.stock;
+  if (optionGroups) {
+    optionGroups.forEach((g) => {
+      const picked = selectedByGroup[g.name] || g.values[0]?.label;
+      const valObj = g.values.find((v) => v.label === picked);
+      if (valObj && typeof valObj.price === "number" && valObj.price > 0) {
+        activePrice = valObj.price;
+      }
+      if (valObj && typeof valObj.stock === "number") {
+        activeStock = valObj.stock;
+      }
+    });
+  } else {
+    const activeOption = variantOptions.find((vo) => vo.label === variant) || variantOptions[0];
+    if (activeOption && typeof activeOption.price === "number" && activeOption.price > 0) {
+      activePrice = activeOption.price;
+    }
+    if (activeOption && typeof activeOption.stock === "number") {
+      activeStock = activeOption.stock;
+    }
+  }
 
   const handleAdd = (openCart: boolean) => {
-    addToCart(product, variant, qty);
+    addToCart(product, effectiveVariant, qty);
     if (openCart) setCartOpen(true);
   };
 
@@ -104,36 +133,87 @@ export function ProductDetailClient({
             <p className="text-sm text-forest/75 leading-relaxed mt-4">{product.desc}</p>
           </div>
 
-          <div className="pt-5 border-t border-forest/10 space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-forest/70">
-              Chọn phiên bản / Size: <span className="text-forest">{variant}</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {variantOptions.map((vo) => {
-                const isActive = vo.label === variant;
-                const hasCustomPrice =
-                  typeof vo.price === "number" && vo.price > 0 && vo.price !== product.price;
+          <div className="pt-5 border-t border-forest/10 space-y-4">
+            {optionGroups ? (
+              optionGroups.map((grp) => {
+                const currentVal = selectedByGroup[grp.name] || grp.values[0]?.label;
                 return (
-                  <button
-                    key={vo.label}
-                    type="button"
-                    onClick={() => setVariant(vo.label)}
-                    className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 ${
-                      isActive
-                        ? "bg-forest text-stonebg shadow-sm"
-                        : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
-                    }`}
-                  >
-                    <span>{vo.label}</span>
-                    {hasCustomPrice && (
-                      <span className={`text-[10.5px] font-normal ${isActive ? "text-ochre" : "text-terra"}`}>
-                        {formatVND(vo.price!)}
-                      </span>
-                    )}
-                  </button>
+                  <div key={grp.name} className="space-y-2">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-forest/70">
+                      {grp.name}: <span className="text-forest">{currentVal}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {grp.values.map((vo) => {
+                        const isActive = vo.label === currentVal;
+                        const hasCustomPrice =
+                          typeof vo.price === "number" && vo.price > 0 && vo.price !== product.price;
+                        return (
+                          <button
+                            key={vo.label}
+                            type="button"
+                            onClick={() =>
+                              setSelectedByGroup((prev) => ({ ...prev, [grp.name]: vo.label }))
+                            }
+                            className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 ${
+                              isActive
+                                ? "bg-forest text-stonebg shadow-sm"
+                                : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
+                            }`}
+                          >
+                            <span>{vo.label}</span>
+                            {hasCustomPrice && (
+                              <span
+                                className={`text-[10.5px] font-normal ${
+                                  isActive ? "text-ochre" : "text-terra"
+                                }`}
+                              >
+                                {formatVND(vo.price!)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
-              })}
-            </div>
+              })
+            ) : (
+              <>
+                <div className="text-xs font-semibold uppercase tracking-wider text-forest/70">
+                  Chọn phiên bản / Size: <span className="text-forest">{variant}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {variantOptions.map((vo) => {
+                    const isActive = vo.label === variant;
+                    const hasCustomPrice =
+                      typeof vo.price === "number" && vo.price > 0 && vo.price !== product.price;
+                    return (
+                      <button
+                        key={vo.label}
+                        type="button"
+                        onClick={() => setVariant(vo.label)}
+                        className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 ${
+                          isActive
+                            ? "bg-forest text-stonebg shadow-sm"
+                            : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
+                        }`}
+                      >
+                        <span>{vo.label}</span>
+                        {hasCustomPrice && (
+                          <span
+                            className={`text-[10.5px] font-normal ${
+                              isActive ? "text-ochre" : "text-terra"
+                            }`}
+                          >
+                            {formatVND(vo.price!)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-4">
