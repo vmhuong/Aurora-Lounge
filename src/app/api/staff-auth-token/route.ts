@@ -1,8 +1,8 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const PIN_SALT = "AURORA_PIN_SALT_2026_";
 
@@ -12,7 +12,11 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-function getAdminServices() {
+async function getAdminServices() {
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getAuth } = await import("firebase-admin/auth");
+  const { getFirestore } = await import("firebase-admin/firestore");
+
   if (!getApps().length) {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
     if (!raw) {
@@ -54,7 +58,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { adminAuth, adminDb } = getAdminServices();
+    const { adminAuth, adminDb } = await getAdminServices();
     const staffSnap = await adminDb.collection("staff").get();
     const inputHash = hashStaffPin(pass);
 
