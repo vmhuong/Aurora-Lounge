@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Coins, ShieldCheck, Store, Truck } from "lucide-react";
-import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
 import { buildMerchMemo } from "@/lib/vietqr";
@@ -33,20 +33,13 @@ export function CheckoutClient() {
   const total = Math.max(0, subtotal - clampedPoints) + shippingFee;
   const estEarnPoints = Math.round(Math.max(0, subtotal - clampedPoints) * 0.05);
 
-  // Auto-fill from user profile + last saved address
+  // Auto-fill from user account (synced across devices)
   useEffect(() => {
-    if (user) {
-      setName((prev) => prev || user.name);
-      setEmail((prev) => prev || user.email);
-      setPhone((prev) => prev || user.linkedPhone || "");
-    }
-    try {
-      const saved = JSON.parse(localStorage.getItem("aurora_last_checkout_info") || "{}");
-      if (saved.phone) setPhone((prev) => prev || saved.phone);
-      if (saved.address) setAddress((prev) => prev || saved.address);
-    } catch {
-      // ignore
-    }
+    if (!user) return;
+    setName((prev) => prev || user.name);
+    setEmail((prev) => prev || user.email);
+    setPhone((prev) => prev || user.savedPhone || user.linkedPhone || "");
+    if (user.savedAddress) setAddress((prev) => prev || user.savedAddress || "");
   }, [user]);
 
   useEffect(() => {
@@ -150,14 +143,13 @@ export function CheckoutClient() {
         updated_at: serverTimestamp(),
       });
 
-      // Remember contact info for faster future checkout
-      try {
-        localStorage.setItem(
-          "aurora_last_checkout_info",
-          JSON.stringify({ phone: phone.trim(), address: address.trim() })
-        );
-      } catch {
-        // ignore
+      // Save phone & shipping address to user account for cross-device checkout
+      if (db && user) {
+        updateDoc(doc(db, "users", user.uid), {
+          saved_phone: phone.trim().slice(0, 20),
+          saved_address: address.trim().slice(0, 300),
+          updated_at: serverTimestamp(),
+        }).catch(() => {});
       }
 
       // 4. Fire-and-forget order confirmation email via Gmail SMTP API

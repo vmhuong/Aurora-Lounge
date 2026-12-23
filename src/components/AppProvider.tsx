@@ -43,6 +43,8 @@ interface MemberInfo {
   linkedPhone: string | null;
   points: number;
   emailVerified: boolean;
+  savedPhone?: string;
+  savedAddress?: string;
 }
 
 interface QrModalState {
@@ -150,23 +152,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [qrModal?.docId, qrModal?.code, showToast]);
 
-  // Persist cart in localStorage
+  // Persist guest cart in localStorage (logged-in cart syncs to Firestore users/{uid}.cart)
   useEffect(() => {
+    if (user) return;
     try {
       const saved = localStorage.getItem("aurora_web2_cart");
       if (saved) setCart(JSON.parse(saved));
     } catch {
       // ignore storage errors
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
+    if (user) return;
     try {
       localStorage.setItem("aurora_web2_cart", JSON.stringify(cart));
     } catch {
       // ignore storage errors
     }
-  }, [cart]);
+  }, [cart, user]);
+
+  const persistCartToAccount = useCallback(
+    (nextCart: CartItem[]) => {
+      if (db && user) {
+        updateDoc(doc(db, "users", user.uid), {
+          cart: nextCart.slice(0, 50),
+          updated_at: serverTimestamp(),
+        }).catch(() => {});
+      }
+    },
+    [user]
+  );
 
   // Persist guest wishlist in localStorage (logged-in wishlist syncs to Firestore users/{uid})
   useEffect(() => {
@@ -219,6 +235,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let linkedPhone: string | null = null;
     let points = 0;
     let remoteWishlist: string[] | null = null;
+    let remoteCart: CartItem[] | null = null;
+    let savedPhone = "";
+    let savedAddress = "";
     if (db) {
       try {
         const userRef = doc(db, "users", fbUser.uid);
@@ -230,16 +249,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (Array.isArray(data.wishlist)) {
             remoteWishlist = data.wishlist.map(String);
           }
+          if (Array.isArray(data.cart)) {
+            remoteCart = data.cart as CartItem[];
+          }
+          if (typeof data.saved_phone === "string") savedPhone = data.saved_phone;
+          if (typeof data.saved_address === "string") savedAddress = data.saved_address;
         } else {
           await setDoc(userRef, {
             displayName: fbUser.displayName || fbUser.email?.split("@")[0] || "Khách hàng",
             email: fbUser.email || "",
             photoURL: fbUser.photoURL || "",
             wishlist: [],
+            cart: [],
             created_at: serverTimestamp(),
             updated_at: serverTimestamp(),
           });
           remoteWishlist = [];
+          remoteCart = [];
         }
         // Also check approved phone_link_requests (works even when admin.html uses PIN auth)
         if (!linkedPhone) {
@@ -284,6 +310,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (remoteWishlist !== null) {
       setWishlist(remoteWishlist);
     }
+    if (remoteCart !== null) {
+      setCart(remoteCart);
+    }
     setUser({
       uid: fbUser.uid,
       name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
@@ -291,6 +320,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       linkedPhone,
       points,
       emailVerified: fbUser.emailVerified,
+      savedPhone,
+      savedAddress,
     });
   }, []);
 
@@ -316,6 +347,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } catch {
           setWishlist([]);
         }
+        try {
+          const savedCart = localStorage.getItem("aurora_web2_cart");
+          setCart(savedCart ? JSON.parse(savedCart) : []);
+        } catch {
+          setCart([]);
+        }
         return;
       }
       await loadMemberDoc(fbUser);
@@ -329,40 +366,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const selectedVariant = variant || product.variants[0];
       setCart((prev) => {
         const idx = prev.findIndex((c) => c.id === product.id && c.variant === selectedVariant);
+        let next: CartItem[];
         if (idx >= 0) {
-          const next = [...prev];
+          next = [...prev];
           next[idx] = { ...next[idx], qty: next[idx].qty + qty };
-          return next;
+        } else {
+          next = [
+            ...prev,
+            {
+              id: product.id,
+              slug: product.slug,
+              name: product.name,
+              price: product.price,
+              img: product.img,
+              variant: selectedVariant,
+              qty,
+            },
+          ];
         }
-        return [
-          ...prev,
-          {
-            id: product.id,
-            slug: product.slug,
-            name: product.name,
-            price: product.price,
-            img: product.img,
-            variant: selectedVariant,
-            qty,
-          },
-        ];
+        persistCartToAccount(next);
+        return next;
       });
       showToast(`Đã thêm ${qty} × ${product.name} (${selectedVariant})`);
     },
-    [showToast]
+    [showToast, persistCartToAccount]
   );
 
-  const changeQty = useCallback((index: number, delta: number) => {
-    setCart((prev) => {
-      const next = [...prev];
-      const newQty = (next[index]?.qty || 0) + delta;
-      if (newQty <= 0) next.splice(index, 1);
-      else next[index] = { ...next[index], qty: newQty };
-      return next;
-    });
-  }, []);
+  const changeQty = useCallback(
+    (index: number, delta: number) => {
+      setCart((prev) => {
+        const next = [...prev];
+        const newQty = (next[index]?.qty || 0) + delta;
+        if (newQty <= 0) next.splice(index, 1);
+        else next[index] = { ...next[index], qty: newQty };
+        persistCartToAccount(next);
+        return next;
+      });
+    },
+    [persistCartToAccount]
+  );
 
-  const clearCart = useCallback(() => setCart([]), []);
+  const clearCart = useCallback(() => {
+    setCart([]);
+    persistCartToAccount([]);
+  }, [persistCartToAccount]);
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const shippingFee = delivery === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
