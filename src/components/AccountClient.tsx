@@ -30,6 +30,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatAuthError, formatVND } from "@/lib/format";
+import { refundOrderStock } from "@/lib/stock";
 import { useApp } from "./AppProvider";
 
 interface MerchOrderRow {
@@ -152,9 +153,10 @@ export function AccountClient() {
             : now;
         let status = String(d.status || "pending_payment");
 
-        // Lazy auto-cancel pending_payment older than 30 minutes
+        // Lazy auto-cancel pending_payment older than 30 minutes + refund reserved stock
         if (status === "pending_payment" && now - ts > 30 * 60 * 1000 && db) {
           status = "cancelled";
+          refundOrderStock(docSnap.id).catch(() => {});
           updateDoc(doc(db, "merch_orders", docSnap.id), {
             status: "cancelled",
             cancel_reason: "Tự động hủy quá 30 phút chưa thanh toán",
@@ -444,6 +446,9 @@ export function AccountClient() {
         : "Khách tự hủy đơn chờ CK",
       updated_at: serverTimestamp(),
     });
+    if (!isPaidRequest) {
+      await refundOrderStock(order.id);
+    }
     showToast(
       isPaidRequest
         ? `Đã gửi yêu cầu hủy đơn ${order.order_code}!`

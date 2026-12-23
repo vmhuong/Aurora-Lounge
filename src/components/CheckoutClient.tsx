@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Coins, ShieldCheck, Store, Truck } from "lucide-react";
-import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
+import { reserveOrderStock } from "@/lib/stock";
 import { buildMerchMemo } from "@/lib/vietqr";
 import { useApp } from "./AppProvider";
 
@@ -99,23 +100,17 @@ export function CheckoutClient() {
 
     setSubmitting(true);
     try {
-      // 3. Live stock validation before creating order
-      for (const item of cart) {
-        try {
-          const prodSnap = await getDoc(doc(db, "merch_products", item.id));
-          if (prodSnap.exists()) {
-            const avail = Number(prodSnap.data()?.stock ?? 0);
-            if (item.qty > avail) {
-              setStockError(
-                `"${item.name}" hiện chỉ còn ${avail} sản phẩm trong kho (bạn đang đặt ${item.qty}). Vui lòng giảm số lượng trong giỏ.`
-              );
-              setSubmitting(false);
-              return;
-            }
-          }
-        } catch {
-          // continue if offline read skipped
-        }
+      // 3. Atomic stock check & reserve via Firestore transaction
+      try {
+        await reserveOrderStock(cart);
+      } catch (stockErr: unknown) {
+        setStockError(
+          stockErr instanceof Error
+            ? stockErr.message
+            : "Sản phẩm trong giỏ hiện không đủ số lượng tồn kho."
+        );
+        setSubmitting(false);
+        return;
       }
 
       const orderCode = `MER-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -135,6 +130,8 @@ export function CheckoutClient() {
         items: cart,
         payment_method: "vietqr",
         status: "pending_payment",
+        stock_reserved: true,
+        stock_refunded: false,
         subtotal,
         shipping_fee: shippingFee,
         points_used: clampedPoints,

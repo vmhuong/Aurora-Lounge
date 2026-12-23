@@ -46,9 +46,10 @@ export default async function JournalPage() {
         ) : (
           <div className="grid md:grid-cols-3 gap-6">
             {events.map((ev) => (
-              <article
+              <Link
                 key={ev.slug}
-                className="group bg-white/75 rounded-sm p-3 border border-forest/10 card-lift"
+                href={`/journal/${encodeURIComponent(ev.slug)}`}
+                className="group bg-white/75 rounded-sm p-3 border border-forest/10 card-lift block"
               >
                 <div className="aspect-[4/3] rounded-sm overflow-hidden bg-forest">
                   {ev.img && (
@@ -70,7 +71,7 @@ export default async function JournalPage() {
                     {ev.time} · {ev.zone}
                   </div>
                 </div>
-              </article>
+              </Link>
             ))}
           </div>
         )}
@@ -91,9 +92,10 @@ export default async function JournalPage() {
         ) : (
           <div className="grid md:grid-cols-2 gap-6">
             {stories.map((story) => (
-              <article
+              <Link
                 key={story.id}
-                className="bg-white/75 rounded-sm p-3 border border-forest/10 card-lift flex flex-col sm:flex-row gap-4"
+                href={`/journal/${encodeURIComponent(story.id)}`}
+                className="bg-white/75 rounded-sm p-3 border border-forest/10 card-lift flex flex-col sm:flex-row gap-4 group"
               >
                 <div className="sm:w-44 aspect-[4/3] sm:aspect-square rounded-sm overflow-hidden bg-forest shrink-0">
                   {story.img && (
@@ -113,7 +115,7 @@ export default async function JournalPage() {
                   </h3>
                   <p className="text-xs text-forest/70 leading-relaxed">{story.excerpt}</p>
                 </div>
-              </article>
+              </Link>
             ))}
           </div>
         )}

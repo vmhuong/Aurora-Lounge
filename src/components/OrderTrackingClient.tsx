@@ -23,6 +23,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatVND } from "@/lib/format";
+import { refundOrderStock } from "@/lib/stock";
 import {
   buildMerchMemo,
   DEFAULT_BANK_CONFIG,
@@ -106,8 +107,9 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
             data.created_at && typeof data.created_at.toMillis === "function"
               ? data.created_at.toMillis()
               : Date.now();
-          // Lazy auto-cancel after 30 minutes
+          // Lazy auto-cancel after 30 minutes + atomic stock refund
           if (data.status === "pending_payment" && Date.now() - ts > 30 * 60 * 1000 && db) {
+            refundOrderStock(d.id).catch(() => {});
             updateDoc(doc(db, "merch_orders", d.id), {
               status: "cancelled",
               cancel_reason: "Tự động hủy quá 30 phút chưa thanh toán",
@@ -169,6 +171,9 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
       cancel_reason: cancelReason,
       updated_at: serverTimestamp(),
     });
+    if (nextStatus === "cancelled") {
+      await refundOrderStock(order.id);
+    }
     setCancelModal(false);
     showToast(
       isPaidRequest

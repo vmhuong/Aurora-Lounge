@@ -169,3 +169,17 @@ export async function fetchStoreEvents(): Promise<StoreEvent[]> {
     return [];
   }
 }
+
+export async function fetchStoreStoryBySlug(
+  slug: string
+): Promise<StoreStory | null> {
+  const stories = await fetchStoreStories();
+  return stories.find((s) => s.id === slug) || null;
+}
+
+export async function fetchStoreEventBySlug(
+  slug: string
+): Promise<StoreEvent | null> {
+  const events = await fetchStoreEvents();
+  return events.find((e) => e.slug === slug) || null;
+}

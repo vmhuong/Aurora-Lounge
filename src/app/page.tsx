@@ -242,9 +242,10 @@ export default async function HomePage() {
             {secondaryStories.length > 0 && (
               <div className="grid md:grid-cols-3 gap-5">
                 {secondaryStories.map((story, idx) => (
-                  <article
+                  <Link
                     key={story.id}
-                    className={`bg-white/80 rounded-sm p-3 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)} group`}
+                    href={`/journal/${encodeURIComponent(story.id)}`}
+                    className={`bg-white/80 rounded-sm p-3 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)} group block`}
                   >
                     <div className="aspect-[4/3] rounded-sm overflow-hidden bg-forest">
                       {story.img && (
@@ -259,14 +260,14 @@ export default async function HomePage() {
                       <div className="text-[10px] font-mono uppercase tracking-widest text-terra">
                         {story.num} · {story.tag}
                       </div>
-                      <h3 className="font-grotesk font-semibold text-lg leading-snug">
+                      <h3 className="font-grotesk font-semibold text-lg leading-snug group-hover:text-terra transition">
                         {story.title}
                       </h3>
                       <p className="text-xs text-forest/70 leading-relaxed line-clamp-3">
                         {story.excerpt}
                       </p>
                     </div>
-                  </article>
+                  </Link>
                 ))}
               </div>
             )}
@@ -344,9 +345,10 @@ export default async function HomePage() {
           </div>
           <div className="grid md:grid-cols-3 gap-5">
             {featuredEvents.map((ev, idx) => (
-              <article
+              <Link
                 key={ev.slug}
-                className={`group bg-white/65 rounded-sm p-2.5 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)}`}
+                href={`/journal/${encodeURIComponent(ev.slug)}`}
+                className={`group bg-white/65 rounded-sm p-2.5 border border-forest/10 card-lift reveal reveal-delay-${Math.min(idx, 2)} block`}
               >
                 <div className="aspect-[4/3] rounded-sm overflow-hidden bg-forest">
                   {ev.img && (
@@ -362,12 +364,12 @@ export default async function HomePage() {
                     <span>{ev.tag}</span>
                     <span>{ev.date}</span>
                   </div>
-                  <h3 className="font-grotesk font-semibold text-lg mt-1">{ev.title}</h3>
+                  <h3 className="font-grotesk font-semibold text-lg mt-1 group-hover:text-terra transition">{ev.title}</h3>
                   <p className="text-xs text-forest/65 mt-1 leading-relaxed line-clamp-2">
                     {ev.desc}
                   </p>
                 </div>
-              </article>
+              </Link>
             ))}
           </div>
         </section>
