@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Coins, Heart, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
+import { Coins, Heart, Plus, QrCode, RefreshCw, ShoppingBag, Star, Store } from "lucide-react";
 import type { MerchProduct } from "@/lib/types";
 import { formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
@@ -304,10 +304,10 @@ export function ProductDetailClient({
                   type="button"
                   onClick={() => addToCart(rp)}
                   aria-label={`Thêm ${rp.name} vào giỏ hàng`}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-sm bg-forest hover:bg-terra active:scale-95 text-stonebg text-[10.5px] font-semibold cursor-pointer transition-all duration-200 shrink-0"
+                  title="Thêm vào giỏ hàng"
+                  className="group w-7 h-7 rounded-sm border border-forest/25 bg-transparent text-forest hover:bg-forest hover:text-stonebg hover:border-forest active:scale-90 flex items-center justify-center cursor-pointer transition-all duration-200 shrink-0"
                 >
-                  <ShoppingBag className="w-3 h-3" />
-                  <span>Thêm</span>
+                  <Plus className="w-3.5 h-3.5 stroke-[1.75] transition-transform duration-200 group-hover:rotate-90" />
                 </button>
               </div>
             </article>

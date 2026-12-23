@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Heart, ShoppingBag, Star } from "lucide-react";
+import { Heart, Plus, Star } from "lucide-react";
 import type { MerchProduct } from "@/lib/types";
 import { formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
@@ -120,10 +120,10 @@ export function ShopCatalog({ products }: { products: MerchProduct[] }) {
                   type="button"
                   onClick={() => addToCart(p)}
                   aria-label={`Thêm ${p.name} vào giỏ hàng`}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-sm bg-forest hover:bg-terra active:scale-95 text-stonebg text-[11px] font-semibold tracking-wide cursor-pointer transition-all duration-200 shrink-0 shadow-xs"
+                  title="Thêm vào giỏ hàng"
+                  className="group w-8 h-8 rounded-sm border border-forest/25 bg-transparent text-forest hover:bg-forest hover:text-stonebg hover:border-forest active:scale-90 flex items-center justify-center cursor-pointer transition-all duration-200 shrink-0"
                 >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Thêm</span>
+                  <Plus className="w-4 h-4 stroke-[1.75] transition-transform duration-200 group-hover:rotate-90" />
                 </button>
               </div>
             </article>
