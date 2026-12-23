@@ -7,11 +7,56 @@ export const dynamic = "force-dynamic";
 
 const PIN_SALT = "AURORA_PIN_SALT_2026_";
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-};
+const ALLOWED_ORIGINS = new Set([
+  "https://qr-ordering-system-1b7d4.web.app",
+  "https://qr-ordering-system-1b7d4.firebaseapp.com",
+  "https://aurora-lounge.vercel.app",
+]);
+
+function getCorsHeaders(origin: string | null): Record<string, string> {
+  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || isLocal;
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    Vary: "Origin",
+  };
+  if (allowed && origin) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+// Lightweight in-memory brute-force guard (10 failed attempts per 5 minutes per IP/username)
+const RATE_WINDOW_MS = 5 * 60 * 1000;
+const RATE_MAX_ATTEMPTS = 10;
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || now > entry.resetAt) return true;
+  return entry.count < RATE_MAX_ATTEMPTS;
+}
+
+function recordFailedAttempt(key: string) {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (loginAttempts.size > 500) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (now > v.resetAt) loginAttempts.delete(k);
+    }
+  }
+}
+
+function clearRateLimit(key: string) {
+  loginAttempts.delete(key);
+}
 
 function hashStaffPin(pin: string): string {
   return crypto
@@ -20,19 +65,36 @@ function hashStaffPin(pin: string): string {
     .digest("hex");
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+export async function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: getCorsHeaders(req.headers.get("origin")) });
 }
 
 const OWNER_ADMIN_EMAILS = new Set(["vmhuong05@gmail.com"]);
 
 export async function POST(req: Request) {
+  const origin = req.headers.get("origin");
+  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const CORS_HEADERS = getCorsHeaders(origin);
+  if (origin && !ALLOWED_ORIGINS.has(origin) && !isLocal) {
+    return NextResponse.json({ error: "Origin không được phép." }, { status: 403, headers: CORS_HEADERS });
+  }
+  const clientIp =
+    (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
+    req.headers.get("x-real-ip") ||
+    "unknown";
   try {
     const body = await req.json();
     const idToken = typeof body?.idToken === "string" ? body.idToken.trim() : "";
     const inputId = String(body?.username || body?.email || "").trim().toLowerCase();
     const pass = String(body?.password || body?.pin || "").trim();
     const platformReq = String(body?.platform || "web").toLowerCase();
+    const rateKey = `${clientIp}:${inputId || "token"}`;
+    if (!checkRateLimit(rateKey)) {
+      return NextResponse.json(
+        { error: "Bạn đã thử sai quá nhiều lần. Vui lòng đợi 5 phút rồi thử lại." },
+        { status: 429, headers: CORS_HEADERS }
+      );
+    }
 
     // Branch A: Exchange a valid Firebase Email/Password ID Token for Staff/Admin Custom Claims
     if (idToken) {
@@ -169,11 +231,13 @@ export async function POST(req: Request) {
     }
 
     if (!matchedData) {
+      recordFailedAttempt(rateKey);
       return NextResponse.json(
         { error: "Sai tài khoản hoặc mật khẩu." },
         { status: 401, headers: CORS_HEADERS }
       );
     }
+    clearRateLimit(rateKey);
 
     const staffId = matchedId;
     const s = matchedData;
