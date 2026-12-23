@@ -14,6 +14,7 @@ export function CartDrawer() {
     cartOpen,
     setCartOpen,
     changeQty,
+    changeCartVariant,
     removeCartItems,
     selectedCartKeys,
     toggleCartSelect,
@@ -167,8 +168,25 @@ export function CartDrawer() {
                     >
                       {item.name}
                     </Link>
-                    <div className="text-xs text-forest/60">
-                      {item.variant} · {formatVND(item.price)}
+                    <div className="text-xs text-forest/60 mt-0.5 flex flex-wrap items-center gap-1.5">
+                      {item.availableVariants && item.availableVariants.length > 1 ? (
+                        <select
+                          value={item.variant}
+                          onChange={(e) => changeCartVariant(idx, e.target.value)}
+                          aria-label={`Đổi phiên bản cho ${item.name}`}
+                          className="h-6 px-1.5 rounded-sm bg-stonebg border border-forest/15 text-[11px] font-medium text-forest focus:outline-none focus:border-forest cursor-pointer"
+                        >
+                          {item.availableVariants.map((vo) => (
+                            <option key={vo.label} value={vo.label}>
+                              {vo.label}
+                              {vo.price && vo.price > 0 ? ` — ${formatVND(vo.price)}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>{item.variant}</span>
+                      )}
+                      <span>· {formatVND(item.price)}</span>
                     </div>
                     <div className="flex items-center justify-between mt-1.5 text-xs">
                       <div className="flex items-center gap-2">

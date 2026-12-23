@@ -20,6 +20,20 @@ export function ProductDetailClient({
   const [variant, setVariant] = useState(product.variants[0]);
   const [qty, setQty] = useState(1);
 
+  const variantOptions: { label: string; price?: number; stock?: number }[] =
+    product.variantOptions && product.variantOptions.length > 0
+      ? product.variantOptions
+      : product.variants.map((label) => ({ label, price: product.price, stock: product.stock }));
+  const activeOption = variantOptions.find((vo) => vo.label === variant) || variantOptions[0];
+  const activePrice =
+    activeOption && typeof activeOption.price === "number" && activeOption.price > 0
+      ? activeOption.price
+      : product.price;
+  const activeStock =
+    activeOption && typeof activeOption.stock === "number"
+      ? activeOption.stock
+      : product.stock;
+
   const handleAdd = (openCart: boolean) => {
     addToCart(product, variant, qty);
     if (openCart) setCartOpen(true);
@@ -73,18 +87,18 @@ export function ProductDetailClient({
             <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-widest">
               <span className="text-terra">{product.catLabel}</span>
               <span className="text-emerald-700 font-semibold">
-                ● Còn {product.stock} sản phẩm
+                ● Còn {activeStock} sản phẩm
               </span>
             </div>
             <h1 className="font-grotesk font-semibold text-3xl md:text-4xl tracking-tight mt-2">
               {product.name}
             </h1>
             <div className="flex items-baseline gap-3 mt-3">
-              <span className="font-grotesk font-bold text-3xl text-terra">
-                {formatVND(product.price)}
+              <span className="font-grotesk font-bold text-3xl text-terra tabular-nums">
+                {formatVND(activePrice)}
               </span>
               <span className="text-xs text-forest/55">
-                Tích điểm +{formatVND(Math.round(product.price * 0.07))} (Gold)
+                Tích điểm +{formatVND(Math.round(activePrice * 0.07))} (Gold)
               </span>
             </div>
             <p className="text-sm text-forest/75 leading-relaxed mt-4">{product.desc}</p>
@@ -92,23 +106,33 @@ export function ProductDetailClient({
 
           <div className="pt-5 border-t border-forest/10 space-y-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-forest/70">
-              Chọn phiên bản: <span className="text-forest">{variant}</span>
+              Chọn phiên bản / Size: <span className="text-forest">{variant}</span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {product.variants.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setVariant(v)}
-                  className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition ${
-                    v === variant
-                      ? "bg-forest text-stonebg shadow-sm"
-                      : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
-                  }`}
-                >
-                  {v}
-                </button>
-              ))}
+              {variantOptions.map((vo) => {
+                const isActive = vo.label === variant;
+                const hasCustomPrice =
+                  typeof vo.price === "number" && vo.price > 0 && vo.price !== product.price;
+                return (
+                  <button
+                    key={vo.label}
+                    type="button"
+                    onClick={() => setVariant(vo.label)}
+                    className={`px-4 py-2 rounded-sm text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 ${
+                      isActive
+                        ? "bg-forest text-stonebg shadow-sm"
+                        : "bg-stonebg border border-forest/15 text-forest/80 hover:border-forest"
+                    }`}
+                  >
+                    <span>{vo.label}</span>
+                    {hasCustomPrice && (
+                      <span className={`text-[10.5px] font-normal ${isActive ? "text-ochre" : "text-terra"}`}>
+                        {formatVND(vo.price!)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

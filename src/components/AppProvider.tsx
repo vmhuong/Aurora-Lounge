@@ -76,6 +76,7 @@ interface AppContextValue {
   setUsePoints: (v: boolean) => void;
   addToCart: (product: MerchProduct, variant?: string, qty?: number) => void;
   changeQty: (index: number, delta: number) => void;
+  changeCartVariant: (index: number, newVariant: string) => void;
   removeCartItems: (keys: string[]) => void;
   clearCart: () => void;
   selectedCartKeys: string[];
@@ -407,14 +408,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addToCart = useCallback(
     (product: MerchProduct, variant?: string, qty = 1) => {
-      const selectedVariant = variant || product.variants[0];
+      const varOpts =
+        product.variantOptions && product.variantOptions.length > 0
+          ? product.variantOptions
+          : (product.variants || ["Tiêu chuẩn"]).map((label) => ({
+              label,
+              price: product.price,
+            }));
+      const selectedVariant = variant || varOpts[0]?.label || "Tiêu chuẩn";
+      const matchedOpt = varOpts.find((vo) => vo.label === selectedVariant);
+      const unitPrice =
+        matchedOpt && typeof matchedOpt.price === "number" && matchedOpt.price > 0
+          ? matchedOpt.price
+          : product.price;
       const key = `${product.id}::${selectedVariant || ""}`;
       setCart((prev) => {
         const idx = prev.findIndex((c) => c.id === product.id && c.variant === selectedVariant);
         let next: CartItem[];
         if (idx >= 0) {
           next = [...prev];
-          next[idx] = { ...next[idx], qty: next[idx].qty + qty };
+          next[idx] = {
+            ...next[idx],
+            qty: next[idx].qty + qty,
+            price: unitPrice,
+            availableVariants: varOpts,
+          };
         } else {
           next = [
             ...prev,
@@ -422,10 +440,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               id: product.id,
               slug: product.slug,
               name: product.name,
-              price: product.price,
+              price: unitPrice,
               img: product.img,
               variant: selectedVariant,
               qty,
+              availableVariants: varOpts,
             },
           ];
         }
@@ -436,6 +455,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Đã thêm ${qty} × ${product.name} (${selectedVariant})`);
     },
     [showToast, persistCartToAccount]
+  );
+
+  const changeCartVariant = useCallback(
+    (index: number, newVariant: string) => {
+      setCart((prev) => {
+        const current = prev[index];
+        if (!current || current.variant === newVariant) return prev;
+        const opts = current.availableVariants || [];
+        const matched = opts.find((vo) => vo.label === newVariant);
+        const newPrice =
+          matched && typeof matched.price === "number" && matched.price > 0
+            ? matched.price
+            : current.price;
+        const oldKey = `${current.id}::${current.variant || ""}`;
+        const newKey = `${current.id}::${newVariant}`;
+        const dupIdx = prev.findIndex(
+          (c, i) => i !== index && c.id === current.id && c.variant === newVariant
+        );
+        let next: CartItem[];
+        if (dupIdx >= 0) {
+          next = prev
+            .map((item, i) =>
+              i === dupIdx ? { ...item, qty: item.qty + current.qty, price: newPrice } : item
+            )
+            .filter((_, i) => i !== index);
+        } else {
+          next = prev.map((item, i) =>
+            i === index ? { ...item, variant: newVariant, price: newPrice } : item
+          );
+        }
+        persistCartToAccount(next);
+        setSelectedCartKeys((sel) => {
+          const withoutOld = sel.filter((k) => k !== oldKey);
+          return sel.includes(oldKey) && !withoutOld.includes(newKey)
+            ? [...withoutOld, newKey]
+            : withoutOld;
+        });
+        return next;
+      });
+    },
+    [persistCartToAccount]
   );
 
   const changeQty = useCallback(
@@ -617,6 +677,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUsePoints,
         addToCart,
         changeQty,
+        changeCartVariant,
         removeCartItems,
         clearCart,
         selectedCartKeys,

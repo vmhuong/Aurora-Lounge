@@ -27,6 +27,12 @@ export interface ProductReview {
   text: string;
 }
 
+export interface VariantOption {
+  label: string;
+  price?: number;
+  stock?: number;
+}
+
 export interface MerchProduct {
   id: string;
   slug: string;
@@ -38,6 +44,7 @@ export interface MerchProduct {
   stock: number;
   rating: number;
   variants: string[];
+  variantOptions?: VariantOption[];
   img: string;
   gallery: string[];
   desc: string;
@@ -77,4 +84,5 @@ export interface CartItem {
   img: string;
   variant: string;
   qty: number;
+  availableVariants?: VariantOption[];
 }

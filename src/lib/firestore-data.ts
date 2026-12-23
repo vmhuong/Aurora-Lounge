@@ -1,13 +1,19 @@
+import { cache } from "react";
 import {
   collection,
   getDocs,
-  limit,
   orderBy,
   query,
   where,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import type { MerchProduct, ProductReview, StoreEvent, StoreStory } from "./types";
+import type {
+  MerchProduct,
+  ProductReview,
+  StoreEvent,
+  StoreStory,
+  VariantOption,
+} from "./types";
 
 function toIsoDate(val: unknown): string {
   if (!val) return "";
@@ -19,13 +25,11 @@ function toIsoDate(val: unknown): string {
   return "";
 }
 
-export async function fetchMerchProducts(): Promise<MerchProduct[]> {
+export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
   if (!db) return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, "merch_products"), orderBy("num", "asc"))
-    );
-    return snap.docs.map((docSnap) => {
+    const snap = await getDocs(collection(db, "merch_products"));
+    const items = snap.docs.map((docSnap) => {
       const d = docSnap.data();
       const specsRaw = Array.isArray(d.specs) ? d.specs : [];
       const specs: [string, string][] = specsRaw
@@ -41,6 +45,52 @@ export async function fetchMerchProducts(): Promise<MerchProduct[]> {
         })
         .filter((x): x is [string, string] => Boolean(x));
 
+      const basePrice = Number(d.price) || 0;
+      const baseStock = Number(d.stock) || 0;
+      const rawVarOpts = Array.isArray(d.variant_options)
+        ? d.variant_options
+        : Array.isArray(d.variantOptions)
+        ? d.variantOptions
+        : null;
+
+      let variantOptions: VariantOption[] = [];
+      if (rawVarOpts && rawVarOpts.length > 0) {
+        variantOptions = rawVarOpts
+          .map((vo: unknown) => {
+            if (!vo || typeof vo !== "object") return null;
+            const o = vo as { label?: unknown; price?: unknown; stock?: unknown };
+            const label = String(o.label || "").trim();
+            if (!label) return null;
+            const opt: VariantOption = { label };
+            if (o.price !== undefined && o.price !== null && o.price !== "" && Number(o.price) > 0) {
+              opt.price = Number(o.price);
+            } else {
+              opt.price = basePrice;
+            }
+            if (o.stock !== undefined && o.stock !== null && o.stock !== "") {
+              opt.stock = Number(o.stock);
+            }
+            return opt;
+          })
+          .filter((x): x is VariantOption => x !== null);
+      }
+
+      const variants =
+        variantOptions.length > 0
+          ? variantOptions.map((vo) => vo.label)
+          : Array.isArray(d.variants) && d.variants.length
+          ? d.variants.map(String)
+          : ["Tiêu chuẩn"];
+
+      if (variantOptions.length === 0) {
+        variantOptions = variants.map((label) => ({ label, price: basePrice }));
+      }
+
+      const pricedOpts = variantOptions
+        .map((v) => v.price)
+        .filter((p): p is number => typeof p === "number" && p > 0);
+      const displayPrice = pricedOpts.length > 0 ? Math.min(...pricedOpts) : basePrice;
+
       return {
         id: docSnap.id,
         slug: String(d.slug || docSnap.id),
@@ -48,14 +98,13 @@ export async function fetchMerchProducts(): Promise<MerchProduct[]> {
           ? d.cat
           : "coffee") as MerchProduct["cat"],
         catLabel: String(d.catLabel || "Merchandise"),
-        num: String(d.num || "01"),
+        num: String(d.num || "99"),
         name: String(d.name || "Sản phẩm"),
-        price: Number(d.price) || 0,
-        stock: Number(d.stock) || 0,
+        price: displayPrice,
+        stock: baseStock,
         rating: Number(d.rating) || 5.0,
-        variants: Array.isArray(d.variants) && d.variants.length
-          ? d.variants.map(String)
-          : ["Tiêu chuẩn"],
+        variants,
+        variantOptions,
         img: String(d.img || ""),
         gallery:
           Array.isArray(d.gallery) && d.gallery.length
@@ -69,21 +118,20 @@ export async function fetchMerchProducts(): Promise<MerchProduct[]> {
         reviews: [],
       };
     });
+
+    items.sort((a, b) => a.num.localeCompare(b.num) || a.name.localeCompare(b.name, "vi"));
+    return items;
   } catch (err) {
     console.warn("fetchMerchProducts error:", err);
     return [];
   }
-}
+});
 
 export async function fetchMerchProductBySlug(
   slug: string
 ): Promise<MerchProduct | null> {
   if (!db) return null;
   try {
-    const snap = await getDocs(
-      query(collection(db, "merch_products"), where("slug", "==", slug), limit(1))
-    );
-    if (snap.empty) return null;
     const all = await fetchMerchProducts();
     const product = all.find((p) => p.slug === slug);
     if (!product) return null;

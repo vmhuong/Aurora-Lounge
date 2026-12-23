@@ -10,6 +10,11 @@ import {
 
 export const revalidate = 60;
 
+export async function generateStaticParams() {
+  const products = await fetchMerchProducts();
+  return products.map((p) => ({ slug: p.slug }));
+}
+
 export async function generateMetadata({
   params,
 }: {
