@@ -42,9 +42,19 @@ interface MemberInfo {
   email: string;
   linkedPhone: string | null;
   points: number;
+  totalSpend: number;
+  tier: string;
+  tierEarnRate: number;
   emailVerified: boolean;
   savedPhone?: string;
   savedAddress?: string;
+}
+
+function getTierFromSpend(spend: number): { label: string; earnRate: number } {
+  if (spend >= 15_000_000) return { label: "Kim Cương", earnRate: 10 };
+  if (spend >= 5_000_000) return { label: "Vàng", earnRate: 7 };
+  if (spend >= 2_000_000) return { label: "Bạc", earnRate: 5 };
+  return { label: "Thành viên", earnRate: 3 };
 }
 
 interface QrModalState {
@@ -234,6 +244,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const loadMemberDoc = useCallback(async (fbUser: User) => {
     let linkedPhone: string | null = null;
     let points = 0;
+    let totalSpend = 0;
     let remoteWishlist: string[] | null = null;
     let remoteCart: CartItem[] | null = null;
     let savedPhone = "";
@@ -290,14 +301,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             // ignore
           }
         }
-        // Refresh live points from POS customers/{phone} if linked
+        // Refresh live points & total_spend from POS customers if linked (by doc ID or phone field)
         if (linkedPhone) {
           try {
+            let cData: Record<string, unknown> | null = null;
             const custSnap = await getDoc(doc(db, "customers", linkedPhone));
             if (custSnap.exists()) {
-              const c = custSnap.data();
-              if (typeof c.points === "number") points = c.points;
-              else if (typeof c.points_balance === "number") points = c.points_balance;
+              cData = custSnap.data();
+            } else {
+              const qCust = await getDocs(
+                query(collection(db, "customers"), where("phone", "==", linkedPhone))
+              );
+              if (!qCust.empty) cData = qCust.docs[0].data();
+            }
+            if (cData) {
+              if (typeof cData.points === "number") points = cData.points;
+              else if (typeof cData.points_balance === "number") points = cData.points_balance;
+              if (typeof cData.total_spend === "number") totalSpend = cData.total_spend;
+              else if (typeof cData.totalSpend === "number") totalSpend = cData.totalSpend;
             }
           } catch {
             // ignore customer read error
@@ -313,12 +334,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (remoteCart !== null) {
       setCart(remoteCart);
     }
+    const tierInfo = getTierFromSpend(totalSpend);
     setUser({
       uid: fbUser.uid,
       name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
       email: fbUser.email || "",
       linkedPhone,
       points,
+      totalSpend,
+      tier: tierInfo.label,
+      tierEarnRate: tierInfo.earnRate,
       emailVerified: fbUser.emailVerified,
       savedPhone,
       savedAddress,

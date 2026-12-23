@@ -53,15 +53,18 @@ interface DineOrderItem {
 
 interface DineOrderRow {
   id: string;
+  orderId?: string;
   table_id: string;
   total: number;
   subtotal?: number;
   discount?: number;
   points_used?: number;
+  points_earned?: number;
   voucher_code?: string;
   payment_method?: string;
   dateLabel: string;
   itemsSummary: string;
+  isManualAdjust?: boolean;
   inlineItems?: DineOrderItem[];
 }
 
@@ -289,101 +292,163 @@ export function AccountClient() {
     showToast("Đã hủy lịch đặt bàn.");
   };
 
-  // Load dine-in orders linked to POS phone
+  // Load dine-in orders & loyalty history linked to POS phone (matches admin.html)
   useEffect(() => {
     if (!db || !user?.linkedPhone) {
       setDineOrders([]);
       return;
     }
-    const q = query(
+    const DINE_STATUS_VI: Record<string, string> = {
+      settled: "Đã thanh toán",
+      completed: "Đã thanh toán",
+      paid: "Đã thanh toán",
+      serving: "Đang phục vụ",
+      open: "Đang phục vụ",
+      pending: "Đang xử lý",
+    };
+    const formatDateVi = (ts: unknown) => {
+      if (ts && typeof (ts as { toDate?: () => Date }).toDate === "function") {
+        return (ts as { toDate: () => Date }).toDate().toLocaleString("vi-VN", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      }
+      return "";
+    };
+    const getMillis = (ts: unknown) => {
+      if (ts && typeof (ts as { toMillis?: () => number }).toMillis === "function") {
+        return (ts as { toMillis: () => number }).toMillis();
+      }
+      return 0;
+    };
+
+    const qLoyalty = query(
+      collection(db, "loyalty_transactions"),
+      where("customer_phone", "==", user.linkedPhone)
+    );
+    const qOrders = query(
       collection(db, "orders"),
       where("customer_phone", "==", user.linkedPhone)
     );
-    getDocs(q)
-      .then((snap) => {
-        const DINE_STATUS_VI: Record<string, string> = {
-          settled: "Đã thanh toán",
-          completed: "Đã thanh toán",
-          paid: "Đã thanh toán",
-          serving: "Đang phục vụ",
-          open: "Đang phục vụ",
-          pending: "Đang xử lý",
-        };
-        const mapped = snap.docs
-          .map((docSnap) => {
-            const d = docSnap.data();
-            const total = Number(d.final_total ?? d.total ?? d.total_amount ?? 0);
-            const rawStatus = String(d.status || "").toLowerCase();
-            const rawNote = String(d.note || "").trim();
-            const isTransferred =
-              rawNote.toLowerCase().includes("chuyển hết món") ||
-              rawStatus === "transferred" ||
-              rawStatus === "merged" ||
-              rawStatus === "cancelled";
-            if (isTransferred) return null;
 
-            const tsMs =
-              d.created_at && typeof d.created_at.toMillis === "function"
-                ? d.created_at.toMillis()
-                : 0;
-            const dt =
-              d.created_at && typeof d.created_at.toDate === "function"
-                ? d.created_at.toDate().toLocaleString("vi-VN", {
-                    day: "2-digit",
-                    month: "2-digit",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "";
-            const statusLabel = DINE_STATUS_VI[rawStatus] || "Đã thanh toán";
-            const cleanTable = String(d.table_id || "").replace(/^bàn\s+/i, "").trim();
-            const showNote =
-              rawNote &&
-              rawNote.toLowerCase() !== rawStatus &&
-              !rawNote.toLowerCase().includes("chuyển");
-            const rawPayMethod = String(d.payment_method || "").toLowerCase();
-            const payMethodLabel =
-              rawPayMethod === "cash" || rawPayMethod === "tien_mat"
-                ? "Tiền mặt"
-                : rawPayMethod === "transfer" || rawPayMethod === "bank" || rawPayMethod === "vietqr" || rawPayMethod === "sepay"
-                ? "Chuyển khoản"
-                : rawPayMethod || "";
-            const inlineItems: DineOrderItem[] = Array.isArray(d.items)
-              ? d.items.map((it: Record<string, unknown>, idx: number) => ({
-                  id: String(it.id || idx),
-                  name: String(it.name || it.dish_name || it.title || "Món"),
-                  qty: Number(it.qty ?? it.quantity ?? 1) || 1,
-                  price: Number(it.price ?? it.unit_price ?? 0) || 0,
-                  note: it.note ? String(it.note) : undefined,
-                }))
-              : [];
-            return {
-              tsMs,
-              row: {
-                id: docSnap.id,
-                table_id: cleanTable,
-                total,
-                subtotal: Number(d.subtotal ?? d.sub_total ?? 0) || undefined,
-                discount: Number(d.discount ?? d.discount_amount ?? 0) || undefined,
-                points_used: Number(d.points_used ?? 0) || undefined,
-                voucher_code: d.voucher_code ? String(d.voucher_code) : undefined,
-                payment_method: payMethodLabel || undefined,
-                dateLabel: dt,
-                itemsSummary: showNote ? `${statusLabel} · ${rawNote}` : statusLabel,
-                inlineItems: inlineItems.length > 0 ? inlineItems : undefined,
-              } as DineOrderRow,
-            };
-          })
-          .filter((x): x is { tsMs: number; row: DineOrderRow } => x !== null)
-          .sort((a, b) => b.tsMs - a.tsMs)
-          .map((x) => x.row);
-        setDineOrders(mapped);
-      })
-      .catch(() => {});
+    Promise.all([
+      getDocs(qLoyalty).catch(() => null),
+      getDocs(qOrders).catch(() => null),
+    ]).then(([loyaltySnap, ordersSnap]) => {
+      const seenOrderIds = new Set<string>();
+      const combined: { tsMs: number; row: DineOrderRow }[] = [];
+
+      // 1. Primary source: loyalty_transactions (exact match with admin.html!)
+      if (loyaltySnap) {
+        loyaltySnap.docs.forEach((docSnap) => {
+          const tx = docSnap.data();
+          const rawOrderId = String(tx.order_id || "").trim();
+          const isManual =
+            rawOrderId === "MANUAL_ADJUST" ||
+            rawOrderId === "MANUAL_INIT" ||
+            String(tx.table_name || "").toUpperCase() === "ADMIN";
+          if (rawOrderId && !isManual) seenOrderIds.add(rawOrderId);
+
+          const cleanTable = String(tx.table_name || "")
+            .replace(/^bàn\s+/i, "")
+            .replace(/^BÀN\s+/i, "")
+            .trim();
+          const billTotal = Number(tx.bill_total ?? tx.net_paid ?? 0);
+          const ptsEarned = Number(tx.points_earned ?? 0);
+          const ptsUsed = Number(tx.points_used ?? 0);
+          const noteText = String(tx.note || "").trim();
+
+          combined.push({
+            tsMs: getMillis(tx.created_at),
+            row: {
+              id: `tx_${docSnap.id}`,
+              orderId: !isManual && rawOrderId ? rawOrderId : undefined,
+              table_id: isManual ? "" : cleanTable,
+              total: billTotal,
+              points_earned: ptsEarned > 0 ? ptsEarned : undefined,
+              points_used: ptsUsed > 0 ? ptsUsed : undefined,
+              dateLabel: formatDateVi(tx.created_at),
+              itemsSummary: isManual
+                ? noteText || "Điều chỉnh điểm từ cửa hàng"
+                : "Đã thanh toán",
+              isManualAdjust: isManual,
+            },
+          });
+        });
+      }
+
+      // 2. Supplement with any real POS orders not yet recorded in loyalty_transactions
+      if (ordersSnap) {
+        ordersSnap.docs.forEach((docSnap) => {
+          if (seenOrderIds.has(docSnap.id)) return;
+          const d = docSnap.data();
+          const total = Number(d.final_total ?? d.total ?? d.total_amount ?? 0);
+          const rawStatus = String(d.status || "").toLowerCase();
+          const rawNote = String(d.note || "").trim();
+          const isTransferred =
+            rawNote.toLowerCase().includes("chuyển hết món") ||
+            rawStatus === "transferred" ||
+            rawStatus === "merged" ||
+            rawStatus === "cancelled";
+          if (isTransferred) return;
+
+          const statusLabel = DINE_STATUS_VI[rawStatus] || "Đã thanh toán";
+          const cleanTable = String(d.table_id || "").replace(/^bàn\s+/i, "").trim();
+          const showNote =
+            rawNote &&
+            rawNote.toLowerCase() !== rawStatus &&
+            !rawNote.toLowerCase().includes("chuyển");
+          const rawPayMethod = String(d.payment_method || "").toLowerCase();
+          const payMethodLabel =
+            rawPayMethod === "cash" || rawPayMethod === "tien_mat"
+              ? "Tiền mặt"
+              : rawPayMethod === "transfer" ||
+                rawPayMethod === "bank" ||
+                rawPayMethod === "vietqr" ||
+                rawPayMethod === "sepay"
+              ? "Chuyển khoản"
+              : rawPayMethod || "";
+          const inlineItems: DineOrderItem[] = Array.isArray(d.items)
+            ? d.items.map((it: Record<string, unknown>, idx: number) => ({
+                id: String(it.id || idx),
+                name: String(it.name || it.dish_name || it.title || "Món"),
+                qty: Number(it.qty ?? it.quantity ?? 1) || 1,
+                price: Number(it.price ?? it.unit_price ?? 0) || 0,
+                note: it.note ? String(it.note) : undefined,
+              }))
+            : [];
+
+          combined.push({
+            tsMs: getMillis(d.created_at),
+            row: {
+              id: `ord_${docSnap.id}`,
+              orderId: docSnap.id,
+              table_id: cleanTable,
+              total,
+              subtotal: Number(d.subtotal ?? d.sub_total ?? 0) || undefined,
+              discount: Number(d.discount ?? d.discount_amount ?? 0) || undefined,
+              points_used: Number(d.points_used ?? 0) || undefined,
+              voucher_code: d.voucher_code ? String(d.voucher_code) : undefined,
+              payment_method: payMethodLabel || undefined,
+              dateLabel: formatDateVi(d.created_at),
+              itemsSummary: showNote ? `${statusLabel} · ${rawNote}` : statusLabel,
+              inlineItems: inlineItems.length > 0 ? inlineItems : undefined,
+            },
+          });
+        });
+      }
+
+      combined.sort((a, b) => b.tsMs - a.tsMs);
+      setDineOrders(combined.map((x) => x.row));
+    });
   }, [user?.linkedPhone]);
 
   const toggleDineOrderDetail = async (order: DineOrderRow) => {
+    const targetOrderId = order.orderId;
+    if (!targetOrderId) return;
     if (expandedDineId === order.id) {
       setExpandedDineId(null);
       return;
@@ -401,7 +466,7 @@ export function AccountClient() {
     try {
       const qItems = query(
         collection(db, "order_items"),
-        where("order_id", "==", order.id)
+        where("order_id", "==", targetOrderId)
       );
       const snap = await getDocs(qItems);
       const items: DineOrderItem[] = snap.docs
@@ -839,26 +904,41 @@ export function AccountClient() {
   return (
     <div className="grid lg:grid-cols-12 gap-7 items-start">
       <aside className="lg:col-span-4 space-y-5">
-        <div className="bg-forest text-stonebg rounded-md p-7 flex flex-col justify-between min-h-[240px]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono uppercase text-ochre">Aurora Member</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+        <div className="bg-forest text-stonebg rounded-md p-7 flex flex-col justify-between gap-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-ochre/15 border border-ochre/35 text-[11px] font-mono uppercase tracking-wider text-ochre font-semibold">
+              {user.tier} · Tích {user.tierEarnRate}%
+            </span>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
           </div>
           <div>
-            <div className="font-grotesk font-bold text-3xl">{user.name}</div>
-            <div className="text-xs text-stonebg/65">{user.email}</div>
+            <div className="font-grotesk font-bold text-3xl leading-tight">{user.name}</div>
+            <div className="text-xs text-stonebg/65 mt-0.5 break-all">{user.email}</div>
           </div>
-          <div className="pt-4 border-t border-stonebg/15 flex items-end justify-between">
+          <div className="pt-4 border-t border-stonebg/15 space-y-2.5">
             <div>
-              <div className="text-[10px] font-mono uppercase text-stonebg/60">
+              <div className="text-[10px] font-mono uppercase text-stonebg/60 tracking-wider">
                 Điểm khả dụng
               </div>
-              <div className="font-grotesk font-bold text-3xl text-ochre">
+              <div className="font-grotesk font-bold text-2xl sm:text-[28px] text-ochre tabular-nums leading-tight mt-0.5">
                 {formatVND(user.points)}
               </div>
             </div>
-            <div className="text-right text-[11px] text-stonebg/70">
-              {user.linkedPhone ? `SĐT: ${user.linkedPhone}` : "Chưa liên kết SĐT"}
+            <div className="flex flex-col gap-1 text-[11px] text-stonebg/75 pt-1 border-t border-stonebg/10">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-stonebg/55">SĐT tích điểm</span>
+                <span className="font-mono font-semibold text-stonebg">
+                  {user.linkedPhone || "Chưa liên kết"}
+                </span>
+              </div>
+              {user.linkedPhone && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-stonebg/55">Chi tiêu tích lũy</span>
+                  <span className="font-semibold text-stonebg tabular-nums">
+                    {formatVND(user.totalSpend)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1047,34 +1127,73 @@ export function AccountClient() {
                 const isOpen = expandedDineId === o.id;
                 const items = dineItemsCache[o.id];
                 const isLoadingItems = dineItemsLoading === o.id;
+                const hasOrderDetail = Boolean(o.orderId);
                 return (
                   <div
                     key={o.id}
                     className="rounded-sm bg-stonebg border border-forest/10 overflow-hidden text-xs"
                   >
-                    <button
-                      type="button"
-                      onClick={() => toggleDineOrderDetail(o)}
-                      className="w-full p-4 flex items-center justify-between gap-4 text-left hover:bg-forest/[0.03] transition cursor-pointer"
-                    >
-                      <div>
-                        <strong className="text-sm text-forest">
-                          {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
-                          {o.dateLabel ? ` · ${o.dateLabel}` : ""}
-                        </strong>
-                        <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
-                          {o.itemsSummary}
+                    {hasOrderDetail ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleDineOrderDetail(o)}
+                        className="w-full p-4 flex items-center justify-between gap-4 text-left hover:bg-forest/[0.03] transition cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <strong className="text-sm text-forest block">
+                            {o.table_id ? `Bàn ${o.table_id}` : "Tại quán"}
+                            {o.dateLabel ? ` · ${o.dateLabel}` : ""}
+                          </strong>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                              {o.itemsSummary}
+                            </span>
+                            {o.points_earned ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-600/10 text-emerald-800 text-[11px] font-semibold tabular-nums">
+                                +{o.points_earned.toLocaleString("vi-VN")} điểm
+                              </span>
+                            ) : null}
+                            {o.points_used ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold tabular-nums">
+                                -{o.points_used.toLocaleString("vi-VN")} điểm
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong className="text-sm font-grotesk text-forest block tabular-nums">
+                            {formatVND(o.total)}
+                          </strong>
+                          <span className="text-[11px] font-medium text-terra underline underline-offset-2">
+                            {isOpen ? "Ẩn chi tiết" : "Xem chi tiết"}
+                          </span>
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="w-full p-4 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <strong className="text-sm text-forest block">
+                            Điều chỉnh điểm{o.dateLabel ? ` · ${o.dateLabel}` : ""}
+                          </strong>
+                          <div className="text-forest/65 mt-0.5 text-[11px]">
+                            {o.itemsSummary}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {o.points_earned ? (
+                            <span className="text-sm font-bold text-emerald-700 tabular-nums">
+                              +{o.points_earned.toLocaleString("vi-VN")} điểm
+                            </span>
+                          ) : o.points_used ? (
+                            <span className="text-sm font-bold text-red-600 tabular-nums">
+                              -{o.points_used.toLocaleString("vi-VN")} điểm
+                            </span>
+                          ) : (
+                            <span className="text-xs text-forest/50">—</span>
+                          )}
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <strong className="text-sm font-grotesk text-forest block">
-                          {formatVND(o.total)}
-                        </strong>
-                        <span className="text-[11px] font-medium text-terra underline underline-offset-2">
-                          {isOpen ? "Ẩn chi tiết" : "Xem chi tiết"}
-                        </span>
-                      </div>
-                    </button>
+                    )}
 
                     {isOpen && (
                       <div className="px-4 pb-4 pt-3 border-t border-forest/10 bg-white/70 space-y-2.5">
