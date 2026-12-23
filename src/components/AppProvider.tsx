@@ -381,7 +381,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resetPassword = useCallback(
     async (email: string) => {
       if (!auth) return;
-      await sendPasswordResetEmail(auth, email);
+      const continueUrl =
+        typeof window !== "undefined" ? `${window.location.origin}/tai-khoan` : undefined;
+      await sendPasswordResetEmail(
+        auth,
+        email,
+        continueUrl ? { url: continueUrl, handleCodeInApp: false } : undefined
+      );
       showToast("Đã gửi email đặt lại mật khẩu!");
     },
     [showToast]

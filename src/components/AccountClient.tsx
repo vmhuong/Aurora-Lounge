@@ -101,10 +101,13 @@ export function AccountClient() {
     addToCart,
   } = useApp();
 
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login");
   const [tab, setTab] = useState<"link" | "bookings" | "dine" | "merch" | "wishlist">("link");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPw, setLoginPw] = useState("");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPw, setRegPw] = useState("");
@@ -322,12 +325,32 @@ export function AccountClient() {
     }
   };
 
-  const handleReset = async () => {
-    if (!loginEmail.trim()) return showToast("Nhập Email trước khi bấm Quên mật khẩu.");
+  const handleOpenForgot = () => {
+    setForgotEmail(loginEmail.trim());
+    setForgotSent(false);
+    setForgotError(null);
+    setAuthMode("forgot");
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = forgotEmail.trim();
+    if (!target || !target.includes("@")) {
+      setForgotError("Vui lòng nhập địa chỉ email hợp lệ.");
+      return;
+    }
+    setBusy(true);
+    setForgotError(null);
+    setForgotSent(false);
     try {
-      await resetPassword(loginEmail.trim());
+      await resetPassword(target);
+      setForgotSent(true);
     } catch (err: unknown) {
-      showToast(formatAuthError(err, "Không thể gửi email đặt lại mật khẩu lúc này."));
+      setForgotError(
+        formatAuthError(err, "Không thể gửi email đặt lại mật khẩu lúc này.")
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -489,11 +512,11 @@ export function AccountClient() {
         </div>
 
         <div className="md:col-span-7 bg-white/90 p-7 md:p-10 space-y-5">
-          <div className="flex gap-1.5 bg-stonebg p-1 rounded-full">
+          <div className="flex gap-1 bg-stonebg p-1 rounded-sm">
             <button
               type="button"
               onClick={() => setAuthMode("login")}
-              className={`flex-1 h-9 rounded-full text-xs font-semibold cursor-pointer transition ${
+              className={`flex-1 h-9 rounded-sm text-xs font-semibold cursor-pointer transition ${
                 authMode === "login"
                   ? "bg-forest text-stonebg"
                   : "text-forest/70 hover:text-forest"
@@ -504,7 +527,7 @@ export function AccountClient() {
             <button
               type="button"
               onClick={() => setAuthMode("register")}
-              className={`flex-1 h-9 rounded-full text-xs font-semibold cursor-pointer transition ${
+              className={`flex-1 h-9 rounded-sm text-xs font-semibold cursor-pointer transition ${
                 authMode === "register"
                   ? "bg-forest text-stonebg"
                   : "text-forest/70 hover:text-forest"
@@ -514,7 +537,53 @@ export function AccountClient() {
             </button>
           </div>
 
-          {authMode === "login" ? (
+          {authMode === "forgot" ? (
+            <form onSubmit={handleResetSubmit} className="space-y-4 text-xs">
+              <div className="space-y-1">
+                <h2 className="font-grotesk font-bold text-xl text-forest">
+                  Đặt lại mật khẩu
+                </h2>
+                <p className="text-forest/65 leading-relaxed">
+                  Nhập email tài khoản của bạn. Hệ thống sẽ gửi liên kết đặt lại mật khẩu (kiểm tra cả mục Spam/Quảng cáo).
+                </p>
+              </div>
+              <div>
+                <label className="font-semibold block mb-1 text-forest/80">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="ban@email.com"
+                  className="w-full h-11 px-4 rounded-sm bg-stonebg border border-forest/15 focus:outline-none focus:ring-2 focus:ring-terra"
+                />
+              </div>
+              {forgotSent && (
+                <div className="p-3.5 rounded-sm bg-emerald-50 border border-emerald-200 text-emerald-800 leading-relaxed">
+                  Đã gửi liên kết đặt lại mật khẩu tới <strong>{forgotEmail}</strong>. Vui lòng kiểm tra hộp thư (kể cả mục Spam). Nếu trước đó bạn dùng Google thì bấm <strong>Tiếp tục với Google</strong> bên dưới nhé.
+                </div>
+              )}
+              {forgotError && (
+                <div className="p-3.5 rounded-sm bg-red-50 border border-red-200 text-red-700">
+                  {forgotError}
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn-sheen w-full h-11 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+              >
+                {busy ? "Đang gửi..." : "Gửi link đặt lại mật khẩu"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMode("login")}
+                className="w-full text-center text-xs font-semibold text-forest/70 hover:text-forest cursor-pointer"
+              >
+                ← Quay lại đăng nhập
+              </button>
+            </form>
+          ) : authMode === "login" ? (
             <form onSubmit={handleLogin} className="space-y-3 text-xs">
               <div>
                 <label className="font-semibold block mb-1 text-forest/80">Email</label>
@@ -532,7 +601,7 @@ export function AccountClient() {
                   <label className="font-semibold text-forest/80">Mật khẩu</label>
                   <button
                     type="button"
-                    onClick={handleReset}
+                    onClick={handleOpenForgot}
                     className="text-[11px] text-terra hover:underline cursor-pointer"
                   >
                     Quên mật khẩu?
