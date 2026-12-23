@@ -59,6 +59,24 @@ export async function POST(req: Request) {
     const newBookingRef = db.collection("bookings").doc();
 
     await db.runTransaction(async (tx) => {
+      // 0. Check closed dates configured in settings/booking_config
+      const configRef = db.collection("settings").doc("booking_config");
+      const configSnap = await tx.get(configRef);
+      if (configSnap.exists) {
+        const closedDates = Array.isArray(configSnap.data()?.closed_dates)
+          ? configSnap.data()?.closed_dates
+          : [];
+        const matched = closedDates.find(
+          (c: { date?: string; message?: string }) => String(c?.date || "").trim() === date
+        );
+        if (matched) {
+          const msg =
+            String(matched.message || "").trim() ||
+            "Aurora tạm đóng cửa / ngừng nhận đặt bàn trong ngày này. Mong bạn chọn ngày khác nhé!";
+          throw Object.assign(new Error(msg), { status: 403 });
+        }
+      }
+
       // 1. Check blocked phone
       const blockedRef = db.collection("blocked_phones").doc(cleanPhone);
       const blockedSnap = await tx.get(blockedRef);

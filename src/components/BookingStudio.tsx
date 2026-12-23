@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar, ShieldCheck, X } from "lucide-react";
+import { Calendar, Lock, ShieldCheck, X } from "lucide-react";
 import {
   collection,
+  doc,
   onSnapshot,
   query,
   where,
@@ -59,6 +60,7 @@ export function BookingStudio({
   const [turnstileToken, setTurnstileToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [liveSlots, setLiveSlots] = useState<LiveBookingSlot[]>([]);
+  const [closedDates, setClosedDates] = useState<{ date: string; message: string }[]>([]);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
   // Load Cloudflare Turnstile widget when site key is configured
@@ -149,6 +151,35 @@ export function BookingStudio({
     return () => unsub();
   }, [date]);
 
+  // Realtime subscribe to closed dates & custom message (settings/booking_config)
+  useEffect(() => {
+    if (!db) return;
+    const unsub = onSnapshot(
+      doc(db, "settings", "booking_config"),
+      (snap) => {
+        if (snap.exists() && Array.isArray(snap.data()?.closed_dates)) {
+          setClosedDates(
+            snap.data()
+              .closed_dates.filter((x: { date?: string }) => x && x.date)
+              .map((x: { date: string; message?: string }) => ({
+                date: String(x.date).trim(),
+                message: String(x.message || "").trim(),
+              }))
+          );
+        } else {
+          setClosedDates([]);
+        }
+      },
+      (err) => console.warn("booking_config onSnapshot error:", err)
+    );
+    return () => unsub();
+  }, []);
+
+  const closedInfo = closedDates.find((c) => c.date === date) || null;
+  const closedMessage =
+    closedInfo?.message ||
+    "Aurora tạm đóng cửa / ngừng nhận đặt bàn trong ngày này. Mong bạn chọn ngày khác nhé!";
+
   const zone = ZONES[zoneKey];
   const [h, m] = time.split(":").map(Number);
   const reqMins = (h || 0) * 60 + (m || 0);
@@ -174,6 +205,10 @@ export function BookingStudio({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (honeypot) return;
+    if (closedInfo) {
+      showToast(closedMessage);
+      return;
+    }
     if (selected && getSpotStatus(selected.id) !== "available") {
       showToast(`Bàn ${selected.id} đang có lịch khác trong vòng 3 tiếng!`);
       return;
@@ -303,13 +338,28 @@ export function BookingStudio({
         </div>
 
         <div className="relative aspect-[4/3] rounded-md overflow-hidden bg-[#222423] shadow-xl">
-          <img src={zone.img} alt={zone.name} className="w-full h-full object-cover" />
+          <img
+            src={zone.img}
+            alt={zone.name}
+            className={`w-full h-full object-cover transition duration-300 ${closedInfo ? "opacity-45 grayscale-[30%]" : ""}`}
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/5 pointer-events-none" />
+          {closedInfo && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-none">
+              <div className="max-w-md w-full bg-forest/95 text-stonebg border border-ochre/40 rounded-md p-5 text-center shadow-2xl space-y-2 backdrop-blur-sm">
+                <Lock className="w-6 h-6 text-ochre mx-auto" />
+                <div className="font-grotesk font-semibold text-lg">
+                  Ngày {formatEventDate(date)} tạm ngừng nhận đặt bàn
+                </div>
+                <p className="text-xs text-stonebg/85 leading-relaxed">{closedMessage}</p>
+              </div>
+            </div>
+          )}
           <div className="absolute inset-0">
             {zone.spots.map((sp) => {
               const st = getSpotStatus(sp.id);
               const isSel = selected?.id === sp.id;
-              const disabled = st !== "available";
+              const disabled = st !== "available" || Boolean(closedInfo);
               const cls = isSel
                 ? "bg-terra text-white border-white hotspot-active"
                 : st === "pending_confirm"
@@ -401,6 +451,16 @@ export function BookingStudio({
           </div>
         </div>
 
+        {closedInfo && (
+          <div className="p-3.5 rounded-sm bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
+            <div className="font-semibold flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>Ngày {formatEventDate(date)} đang tạm khóa đặt bàn</span>
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-rose-700">{closedMessage}</p>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <input
             type="text"
@@ -480,10 +540,14 @@ export function BookingStudio({
 
           <button
             type="submit"
-            disabled={submitting}
-            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white font-semibold text-sm cursor-pointer transition disabled:opacity-60"
+            disabled={submitting || Boolean(closedInfo)}
+            className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white font-semibold text-sm cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {submitting ? "Đang gửi..." : "Gửi yêu cầu xác nhận"}
+            {closedInfo
+              ? "Ngày này đang tạm đóng cửa"
+              : submitting
+              ? "Đang gửi..."
+              : "Gửi yêu cầu xác nhận"}
           </button>
         </form>
 
