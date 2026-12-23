@@ -2,11 +2,11 @@ import { cache } from "react";
 import {
   collection,
   getDocs,
-  orderBy,
   query,
   where,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { inferEventZoneKey } from "./format";
 import type {
   MerchProduct,
   ProductOptionGroup,
@@ -326,14 +326,12 @@ export async function fetchMerchProductBySlug(
 export async function fetchStoreStories(): Promise<StoreStory[]> {
   if (!db) return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, "web2_posts"), orderBy("num", "asc"))
-    );
-    return snap.docs.map((docSnap) => {
+    const snap = await getDocs(collection(db, "web2_posts"));
+    const items = snap.docs.map((docSnap) => {
       const d = docSnap.data();
       return {
         id: docSnap.id,
-        num: String(d.num || "01"),
+        num: String(d.num || "99"),
         tag: String(d.tag || "Aurora"),
         title: String(d.title || ""),
         excerpt: String(d.excerpt || ""),
@@ -343,6 +341,11 @@ export async function fetchStoreStories(): Promise<StoreStory[]> {
         featured: Boolean(d.featured),
       };
     });
+    items.sort((a, b) => {
+      if (a.featured !== b.featured) return a.featured ? -1 : 1;
+      return a.num.localeCompare(b.num) || a.title.localeCompare(b.title, "vi");
+    });
+    return items;
   } catch (err) {
     console.warn("fetchStoreStories error:", err);
     return [];
@@ -355,6 +358,12 @@ export async function fetchStoreEvents(): Promise<StoreEvent[]> {
     const snap = await getDocs(collection(db, "web2_events"));
     return snap.docs.map((docSnap) => {
       const d = docSnap.data();
+      const zone = String(d.zone || "");
+      const startTime = String(d.start_time || "").trim();
+      const endTime = String(d.end_time || "").trim();
+      const time =
+        String(d.time || "").trim() ||
+        (startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : "");
       return {
         slug: String(d.slug || docSnap.id),
         tag: String(d.tag || "Event"),
@@ -362,8 +371,11 @@ export async function fetchStoreEvents(): Promise<StoreEvent[]> {
         title: String(d.title || ""),
         desc: String(d.desc || ""),
         img: String(d.img || ""),
-        time: String(d.time || ""),
-        zone: String(d.zone || ""),
+        time,
+        startTime: startTime || undefined,
+        endTime: endTime || undefined,
+        zone,
+        zoneKey: inferEventZoneKey(zone, d.zone_key ? String(d.zone_key) : undefined),
       };
     });
   } catch (err) {

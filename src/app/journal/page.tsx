@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Calendar, Coffee } from "lucide-react";
 import { fetchStoreEvents, fetchStoreStories } from "@/lib/firestore-data";
+import { formatEventDate } from "@/lib/format";
 
 export const revalidate = 60;
 
@@ -63,7 +64,7 @@ export default async function JournalPage() {
                 <div className="px-2 pt-3 pb-2 space-y-1">
                   <div className="flex items-center justify-between text-xs font-mono text-terra">
                     <span>{ev.tag}</span>
-                    <span>{ev.date}</span>
+                    <span>{formatEventDate(ev.date)}</span>
                   </div>
                   <h2 className="font-grotesk font-semibold text-xl">{ev.title}</h2>
                   <p className="text-xs text-forest/65 leading-relaxed">{ev.desc}</p>

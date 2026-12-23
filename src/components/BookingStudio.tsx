@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { Calendar, ShieldCheck, X } from "lucide-react";
 import {
   addDoc,
   collection,
@@ -15,7 +15,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { ZONES } from "@/lib/catalog";
-import { normalizePhone } from "@/lib/format";
+import { formatEventDate, normalizePhone } from "@/lib/format";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 import { useApp } from "./AppProvider";
 
@@ -28,9 +28,15 @@ interface LiveBookingSlot {
 export function BookingStudio({
   initialZone = "A",
   initialSpotId = "",
+  initialDate = "",
+  initialTime = "",
+  initialEventTitle = "",
 }: {
   initialZone?: ZoneKey;
   initialSpotId?: string;
+  initialDate?: string;
+  initialTime?: string;
+  initialEventTitle?: string;
 }) {
   const { showToast, user } = useApp();
   const [zoneKey, setZoneKey] = useState<ZoneKey>(initialZone);
@@ -38,13 +44,22 @@ export function BookingStudio({
     if (!initialSpotId) return null;
     return ZONES[initialZone].spots.find((s) => s.id === initialSpotId) || null;
   });
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [time, setTime] = useState("19:00");
+  const [date, setDate] = useState(() =>
+    initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
+      ? initialDate
+      : new Date().toISOString().slice(0, 10)
+  );
+  const [time, setTime] = useState(() =>
+    initialTime && /^\d{2}:\d{2}$/.test(initialTime) ? initialTime : "19:00"
+  );
+  const [eventBanner, setEventBanner] = useState(initialEventTitle);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [guests, setGuests] = useState(2);
   const [occasions, setOccasions] = useState<string[]>([]);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() =>
+    initialEventTitle ? `Tham gia sự kiện: ${initialEventTitle}` : ""
+  );
   const [honeypot, setHoneypot] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -256,7 +271,31 @@ export function BookingStudio({
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-8 items-start">
+    <div id="booking-studio" className="space-y-6">
+      {eventBanner && (
+        <div className="rounded-sm bg-forest text-stonebg px-4 py-3.5 border border-ochre/40 flex flex-wrap items-center justify-between gap-3 text-xs shadow-md">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <Calendar className="w-4 h-4 text-ochre shrink-0 mt-0.5 sm:mt-0" />
+            <div className="leading-relaxed">
+              Đang giữ chỗ cho sự kiện{" "}
+              <strong className="text-ochre">{eventBanner}</strong> · Đã chọn sẵn{" "}
+              <strong>{ZONES[zoneKey].tabLabel}</strong> ·{" "}
+              <strong>{formatEventDate(date)}</strong> lúc{" "}
+              <strong>{time}</strong>. Bạn chỉ cần bấm chấm xanh chọn bàn trống!
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEventBanner("")}
+            className="p-1 text-stonebg/60 hover:text-stonebg cursor-pointer shrink-0"
+            aria-label="Đóng thông báo sự kiện"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-12 gap-8 items-start">
       <div className="lg:col-span-8 space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -480,6 +519,7 @@ export function BookingStudio({
             {result.occ && <div>Dịp: {result.occ}</div>}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

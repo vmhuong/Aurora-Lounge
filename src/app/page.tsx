@@ -6,7 +6,7 @@ import {
   fetchStoreEvents,
   fetchStoreStories,
 } from "@/lib/firestore-data";
-import { formatVND, HOTLINE_DISPLAY, HOTLINE_NUMBER, SITE_HOURS } from "@/lib/format";
+import { formatEventDate, formatVND, HOTLINE_DISPLAY, HOTLINE_NUMBER, SITE_HOURS } from "@/lib/format";
 
 export const revalidate = 60;
 
@@ -362,7 +362,7 @@ export default async function HomePage() {
                 <div className="px-2 pt-3 pb-2">
                   <div className="flex items-center justify-between text-xs font-mono text-terra">
                     <span>{ev.tag}</span>
-                    <span>{ev.date}</span>
+                    <span>{formatEventDate(ev.date)}</span>
                   </div>
                   <h3 className="font-grotesk font-semibold text-lg mt-1 group-hover:text-terra transition">{ev.title}</h3>
                   <p className="text-xs text-forest/65 mt-1 leading-relaxed line-clamp-2">

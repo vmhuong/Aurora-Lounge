@@ -72,7 +72,10 @@ export interface StoreEvent {
   desc: string;
   img: string;
   time: string;
+  startTime?: string;
+  endTime?: string;
   zone: string;
+  zoneKey?: ZoneKey;
 }
 
 export interface StoreStory {

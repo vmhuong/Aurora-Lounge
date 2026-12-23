@@ -8,7 +8,12 @@ import {
   fetchStoreStories,
   fetchStoreStoryBySlug,
 } from "@/lib/firestore-data";
-import { SITE_NAME } from "@/lib/format";
+import {
+  buildEventBookingUrl,
+  formatEventDate,
+  parseEventStartTime,
+  SITE_NAME,
+} from "@/lib/format";
 
 export const revalidate = 60;
 
@@ -89,6 +94,9 @@ export default async function JournalDetailPage({
   const img = event ? event.img : story!.img;
   const body = event ? event.desc : story!.excerpt;
   const paragraphs = buildRichParagraphs(isEvent, title, tag, body);
+  const bookingUrl = event ? buildEventBookingUrl(event) : "/dat-ban";
+  const formattedEventDate = event ? formatEventDate(event.date) : "";
+  const eventStartTime = event ? parseEventStartTime(event.time, event.startTime) : "";
 
   const jsonLd = isEvent
     ? {
@@ -172,10 +180,10 @@ export default async function JournalDetailPage({
 
             <div className="flex flex-wrap gap-3 pt-4 border-t border-forest/10">
               <Link
-                href="/dat-ban"
+                href={bookingUrl}
                 className="btn-sheen h-11 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold inline-flex items-center transition"
               >
-                Đặt bàn trực quan →
+                {isEvent ? "Đặt lịch sự kiện ngay →" : "Đặt bàn trực quan →"}
               </Link>
               <Link
                 href="/mer"
@@ -195,10 +203,10 @@ export default async function JournalDetailPage({
             </div>
             {event ? (
               <div className="space-y-3 text-xs text-stonebg/85">
-                {event.date && (
+                {formattedEventDate && (
                   <div className="flex items-center gap-2.5">
                     <Calendar className="w-4 h-4 text-ochre shrink-0" />
-                    <span>Ngày diễn ra: <strong className="text-stonebg">{event.date}</strong></span>
+                    <span>Ngày diễn ra: <strong className="text-stonebg">{formattedEventDate}</strong></span>
                   </div>
                 )}
                 {event.time && (
@@ -220,11 +228,17 @@ export default async function JournalDetailPage({
               </p>
             )}
             <Link
-              href="/dat-ban"
+              href={bookingUrl}
               className="w-full h-10 rounded-sm bg-ochre hover:bg-white text-forest text-xs font-semibold inline-flex items-center justify-center transition"
             >
-              {isEvent ? "Giữ chỗ cho sự kiện" : "Đặt góc ngồi trước"}
+              {isEvent ? "Đặt lịch giữ chỗ ngay →" : "Đặt góc ngồi trước"}
             </Link>
+            {event && (
+              <p className="text-[11px] text-stonebg/65 text-center leading-snug">
+                Tự động chọn sẵn {event.zone || "khu vực sự kiện"}
+                {formattedEventDate ? ` · ${formattedEventDate}` : ""} lúc {eventStartTime}
+              </p>
+            )}
           </div>
 
           {relatedList.length > 0 && (

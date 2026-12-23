@@ -1,5 +1,77 @@
+import type { StoreEvent, ZoneKey } from "./types";
+
 export const formatVND = (amount: number): string =>
   `${Number(amount || 0).toLocaleString("vi-VN")}đ`;
+
+export function inferEventZoneKey(zone?: string, explicitKey?: string): ZoneKey {
+  const ek = String(explicitKey || "").trim().toUpperCase();
+  if (ek === "A" || ek === "B" || ek === "C") return ek;
+  const z = String(zone || "").toLowerCase();
+  if (
+    z.includes("sân thượng") ||
+    z.includes("san thuong") ||
+    z.includes("ngoài trời") ||
+    z.includes("zone c") ||
+    z.includes("tầng 3")
+  ) {
+    return "C";
+  }
+  if (
+    z.includes("tầng 2") ||
+    z.includes("tang 2") ||
+    z.includes("lounge") ||
+    z.includes("cửa sổ") ||
+    z.includes("zone b")
+  ) {
+    return "B";
+  }
+  return "A";
+}
+
+export function parseEventIsoDate(raw?: string): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const full = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (full) {
+    return `${full[3]}-${full[2].padStart(2, "0")}-${full[1].padStart(2, "0")}`;
+  }
+  const short = s.match(/^(\d{1,2})[./-](\d{1,2})$/);
+  if (short) {
+    const yr = new Date().getFullYear();
+    return `${yr}-${short[2].padStart(2, "0")}-${short[1].padStart(2, "0")}`;
+  }
+  return "";
+}
+
+export function formatEventDate(raw?: string): string {
+  const s = String(raw || "").trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  return s;
+}
+
+export function parseEventStartTime(time?: string, startTime?: string): string {
+  const explicit = String(startTime || "").trim();
+  if (/^\d{2}:\d{2}$/.test(explicit)) return explicit;
+  const matches = String(time || "").match(/\d{1,2}:\d{2}/);
+  if (matches && matches[0]) {
+    return matches[0].length === 4 ? `0${matches[0]}` : matches[0];
+  }
+  return "19:00";
+}
+
+export function buildEventBookingUrl(event: StoreEvent): string {
+  const zoneKey = inferEventZoneKey(event.zone, event.zoneKey);
+  const isoDate = parseEventIsoDate(event.date);
+  const startTime = parseEventStartTime(event.time, event.startTime);
+  const params = new URLSearchParams();
+  params.set("zone", zoneKey);
+  if (isoDate) params.set("date", isoDate);
+  if (startTime) params.set("time", startTime);
+  if (event.title) params.set("event", event.title);
+  return `/dat-ban?${params.toString()}`;
+}
 
 export const HOTLINE_NUMBER = "0363292271";
 export const HOTLINE_DISPLAY = "0363 292 271";
