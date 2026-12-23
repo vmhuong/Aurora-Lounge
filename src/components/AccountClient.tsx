@@ -108,6 +108,7 @@ export function AccountClient() {
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPw, setRegPw] = useState("");
@@ -756,7 +757,7 @@ export function AccountClient() {
           ))}
           <button
             type="button"
-            onClick={logout}
+            onClick={() => setLogoutConfirmOpen(true)}
             className="w-full text-left px-4 py-3 rounded-sm text-red-700 hover:bg-red-50 cursor-pointer"
           >
             Đăng xuất
@@ -1150,6 +1151,39 @@ export function AccountClient() {
           </div>
         )}
       </div>
+
+      {/* Logout Confirmation Modal */}
+      {logoutConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-stonebg rounded-md w-full max-w-sm p-6 shadow-2xl space-y-4 border border-forest/10">
+            <h3 className="font-grotesk font-bold text-xl text-forest">
+              Xác nhận đăng xuất
+            </h3>
+            <p className="text-xs text-forest/70 leading-relaxed">
+              Bạn chắc chắn muốn đăng xuất khỏi tài khoản <strong>{user.email}</strong>?
+            </p>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="flex-1 h-10 rounded-sm bg-white border border-forest/15 text-xs font-semibold cursor-pointer hover:bg-forest/5 transition"
+              >
+                Ở lại
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setLogoutConfirmOpen(false);
+                  await logout();
+                }}
+                className="flex-1 h-10 rounded-sm bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer transition"
+              >
+                Đăng xuất
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Review Modal */}
       {reviewTarget && (

@@ -383,12 +383,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!auth) return;
       const continueUrl =
         typeof window !== "undefined" ? `${window.location.origin}/tai-khoan` : undefined;
-      await sendPasswordResetEmail(
-        auth,
-        email,
-        continueUrl ? { url: continueUrl, handleCodeInApp: false } : undefined
-      );
-      showToast("Đã gửi email đặt lại mật khẩu!");
+      try {
+        await sendPasswordResetEmail(
+          auth,
+          email,
+          continueUrl ? { url: continueUrl, handleCodeInApp: false } : undefined
+        );
+      } catch (err: unknown) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: string }).code || "")
+            : "";
+        if (code.includes("unauthorized-continue-uri") || code.includes("invalid-continue-uri")) {
+          await sendPasswordResetEmail(auth, email);
+        } else {
+          throw err;
+        }
+      }
+      showToast("Đã gửi yêu cầu đặt lại mật khẩu! Vui lòng kiểm tra hộp thư (kể cả Spam).");
     },
     [showToast]
   );
