@@ -20,19 +20,23 @@ export function CartDrawer() {
   } = useApp();
 
   const [mounted, setMounted] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [closing, setClosing] = useState(false);
 
-  // Smooth enter & exit transition
+  // Smooth keyframe enter & exit animation
   useEffect(() => {
     if (cartOpen) {
       setMounted(true);
-      const raf = requestAnimationFrame(() => setVisible(true));
-      return () => cancelAnimationFrame(raf);
+      setClosing(false);
+      return;
     }
-    setVisible(false);
-    const t = setTimeout(() => setMounted(false), 260);
+    if (!mounted) return;
+    setClosing(true);
+    const t = setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+    }, 240);
     return () => clearTimeout(t);
-  }, [cartOpen]);
+  }, [cartOpen, mounted]);
 
   // Close with Escape key
   useEffect(() => {
@@ -63,14 +67,14 @@ export function CartDrawer() {
       aria-modal="true"
       aria-label="Giỏ hàng"
       onClick={() => setCartOpen(false)}
-      className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-250 ease-out ${
-        visible ? "bg-black/45 opacity-100" : "bg-black/0 opacity-0"
+      className={`fixed inset-0 z-50 flex justify-end bg-black/45 ${
+        closing ? "cart-backdrop-out" : "cart-backdrop-in"
       }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`bg-stonebg w-full max-w-md h-full flex flex-col shadow-2xl p-6 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          visible ? "translate-x-0" : "translate-x-full"
+        className={`bg-stonebg w-full max-w-md h-full flex flex-col shadow-2xl p-6 ${
+          closing ? "cart-slide-out" : "cart-slide-in"
         }`}
       >
         <div className="flex items-center justify-between pb-4 border-b border-forest/15">

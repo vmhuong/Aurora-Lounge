@@ -146,6 +146,31 @@ body {
   animation: heartPop 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes cartBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cartBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes cartSlideIn {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes cartSlideOut {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+.cart-backdrop-in { animation: cartBackdropIn 240ms ease-out forwards; }
+.cart-backdrop-out { animation: cartBackdropOut 220ms ease-in forwards; }
+.cart-slide-in { animation: cartSlideIn 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.cart-slide-out { animation: cartSlideOut 240ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+
 @media (prefers-reduced-motion: reduce) {
   .marquee-track { animation: none; }
   .reveal { opacity: 1 !important; transform: none !important; }
