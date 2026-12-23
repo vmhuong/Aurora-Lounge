@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 import { formatVND } from "@/lib/format";
 import { useApp } from "./AppProvider";
@@ -18,7 +19,32 @@ export function CartDrawer() {
     showToast,
   } = useApp();
 
-  if (!cartOpen) return null;
+  const [mounted, setMounted] = useState(false);
+  const [visible, setVisible] = useState(false);
+
+  // Smooth enter & exit transition
+  useEffect(() => {
+    if (cartOpen) {
+      setMounted(true);
+      const raf = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(raf);
+    }
+    setVisible(false);
+    const t = setTimeout(() => setMounted(false), 260);
+    return () => clearTimeout(t);
+  }, [cartOpen]);
+
+  // Close with Escape key
+  useEffect(() => {
+    if (!cartOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCartOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cartOpen, setCartOpen]);
+
+  if (!mounted) return null;
 
   const handleGoCheckout = () => {
     if (!cart.length) return showToast("Giỏ hàng đang trống.");
@@ -32,15 +58,28 @@ export function CartDrawer() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 flex justify-end">
-      <div className="bg-stonebg w-full max-w-md h-full flex flex-col shadow-2xl p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Giỏ hàng"
+      onClick={() => setCartOpen(false)}
+      className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-250 ease-out ${
+        visible ? "bg-black/45 opacity-100" : "bg-black/0 opacity-0"
+      }`}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`bg-stonebg w-full max-w-md h-full flex flex-col shadow-2xl p-6 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          visible ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
         <div className="flex items-center justify-between pb-4 border-b border-forest/15">
           <h3 className="font-grotesk font-bold text-xl">Giỏ hàng</h3>
           <button
             type="button"
             onClick={() => setCartOpen(false)}
             aria-label="Đóng giỏ hàng"
-            className="w-9 h-9 rounded-full hover:bg-forest/10 flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-forest/10 flex items-center justify-center cursor-pointer transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -51,7 +90,7 @@ export function CartDrawer() {
             cart.map((item, idx) => (
               <div
                 key={`${item.id}-${item.variant}`}
-                className="flex gap-3 p-3 rounded-sm bg-white/85 border border-forest/5"
+                className="flex gap-3 p-3 rounded-sm bg-white/85 border border-forest/5 transition hover:border-forest/15"
               >
                 <img
                   src={item.img}
@@ -74,7 +113,7 @@ export function CartDrawer() {
                       <button
                         type="button"
                         onClick={() => changeQty(idx, -1)}
-                        className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10"
+                        className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10 transition"
                       >
                         -
                       </button>
@@ -82,7 +121,7 @@ export function CartDrawer() {
                       <button
                         type="button"
                         onClick={() => changeQty(idx, 1)}
-                        className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10"
+                        className="w-6 h-6 rounded-full bg-stonebg cursor-pointer hover:bg-forest/10 transition"
                       >
                         +
                       </button>
