@@ -342,25 +342,55 @@ export function BookingStudio({
           <img
             src={zone.img}
             alt={zone.name}
-            className={`w-full h-full object-cover transition duration-300 ${closedInfo ? "opacity-45 grayscale-[30%]" : ""}`}
+            className={`w-full h-full object-cover transition duration-500 ${closedInfo ? "scale-[1.02] blur-[3px] brightness-75" : ""}`}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/5 pointer-events-none" />
-          {closedInfo && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-none">
-              <div className="max-w-md w-full bg-forest/95 text-stonebg border border-ochre/40 rounded-md p-5 text-center shadow-2xl space-y-2 backdrop-blur-sm">
-                <Lock className="w-6 h-6 text-ochre mx-auto" />
-                <div className="font-grotesk font-semibold text-lg">
-                  Ngày {formatEventDate(date)} tạm ngừng nhận đặt bàn
+          <div className={`absolute inset-0 pointer-events-none transition duration-500 ${closedInfo ? "bg-forest/35" : "bg-gradient-to-t from-black/20 via-transparent to-black/5"}`} />
+          {closedInfo ? (
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+              <div className="max-w-md w-full bg-white/95 backdrop-blur-md text-forest border border-forest/15 rounded-md px-7 py-8 text-center shadow-2xl space-y-4">
+                <div className="w-12 h-12 rounded-full bg-terra/10 text-terra flex items-center justify-center mx-auto">
+                  <Lock className="w-5 h-5" />
                 </div>
-                <p className="text-xs text-stonebg/85 leading-relaxed">{closedMessage}</p>
+                <div className="space-y-1.5">
+                  <p className="text-[10.5px] font-mono uppercase tracking-[0.22em] text-terra">
+                    Tạm ngừng nhận đặt bàn
+                  </p>
+                  <h2 className="font-grotesk font-semibold text-xl sm:text-2xl tracking-tight text-forest">
+                    Ngày {formatEventDate(date)}
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-[13px] text-forest/75 leading-relaxed max-w-sm mx-auto">
+                  {closedMessage}
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById("booking-date-input");
+                      if (el) {
+                        el.focus();
+                        if ("showPicker" in el && typeof (el as HTMLInputElement).showPicker === "function") {
+                          try {
+                            (el as HTMLInputElement).showPicker();
+                          } catch {
+                            // ignore
+                          }
+                        }
+                      }
+                    }}
+                    className="h-9 px-5 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
+                  >
+                    Chọn ngày khác
+                  </button>
+                </div>
               </div>
             </div>
-          )}
+          ) : (
           <div className="absolute inset-0">
             {zone.spots.map((sp) => {
               const st = getSpotStatus(sp.id);
               const isSel = selected?.id === sp.id;
-              const disabled = st !== "available" || Boolean(closedInfo);
+              const disabled = st !== "available";
               const cls = isSel
                 ? "bg-terra text-white border-white hotspot-active"
                 : st === "pending_confirm"
@@ -389,6 +419,7 @@ export function BookingStudio({
               );
             })}
           </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-forest/70 font-medium">
@@ -429,6 +460,7 @@ export function BookingStudio({
           <div>
             <label className="font-semibold block mb-1">Ngày</label>
             <input
+              id="booking-date-input"
               type="date"
               value={date}
               onChange={(e) => {
