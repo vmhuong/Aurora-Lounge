@@ -21,32 +21,35 @@ export function HeroLiveMap() {
     : `/dat-ban?zone=${zoneKey}`;
 
   return (
-    <div className="relative flex-1 min-h-[440px] rounded-md overflow-hidden bg-[#222423] shadow-2xl group">
-      <img
-        src={zone.img}
-        alt={zone.name}
-        className="absolute inset-0 w-full h-full object-cover transition duration-700"
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 pointer-events-none" />
+    <div className="relative flex-1 min-h-[440px] rounded-md overflow-hidden bg-[#222423] shadow-2xl group flex items-center justify-center">
+      {/* Inner 4:3 stage guarantees hotspot % coordinates match /dat-ban & Admin editor on EVERY screen size */}
+      <div className="relative w-full max-h-full aspect-[4/3]">
+        <img
+          src={zone.img}
+          alt={zone.name}
+          className="absolute inset-0 w-full h-full object-cover transition duration-700"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/10 pointer-events-none" />
 
-      {/* Interactive Table Hotspots */}
-      <div className="absolute inset-0">
-        {zone.spots.map((sp) => {
-          const isSel = selected?.id === sp.id;
-          return (
-            <button
-              key={sp.id}
-              type="button"
-              onClick={() => setSelected(sp)}
-              style={{ left: `${sp.x}%`, top: `${sp.y}%` }}
-              className={`hotspot h-8 min-w-[34px] px-2 rounded-full text-[11px] font-grotesk font-bold shadow-xl border-2 border-white cursor-pointer ${
-                isSel ? "bg-terra text-white hotspot-active" : "bg-white/95 text-forest"
-              }`}
-            >
-              {sp.id}
-            </button>
-          );
-        })}
+        {/* Interactive Table Hotspots */}
+        <div className="absolute inset-0">
+          {zone.spots.map((sp) => {
+            const isSel = selected?.id === sp.id;
+            return (
+              <button
+                key={sp.id}
+                type="button"
+                onClick={() => setSelected(sp)}
+                style={{ left: `${sp.x}%`, top: `${sp.y}%` }}
+                className={`hotspot h-8 min-w-[34px] px-2 rounded-full text-[11px] font-grotesk font-bold shadow-xl border-2 border-white cursor-pointer ${
+                  isSel ? "bg-terra text-white hotspot-active" : "bg-white/95 text-forest"
+                }`}
+              >
+                {sp.id}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Floating Zone Switcher */}
