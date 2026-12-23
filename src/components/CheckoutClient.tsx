@@ -8,6 +8,7 @@ import {
   addDoc,
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   serverTimestamp,
@@ -77,15 +78,26 @@ export function CheckoutClient() {
     if (!code || !db) return;
     setVoucherLoading(true);
     try {
-      const snap = await getDocs(
-        query(collection(db, "voucher_codes"), where("code", "==", code))
-      );
-      if (snap.empty) {
+      // Look up by document ID first (POS stores code as doc ID: voucher_codes/AUR-XXXX-XXXX)
+      let docId = "";
+      let v: Record<string, unknown> | null = null;
+      const directSnap = await getDoc(doc(db, "voucher_codes", code));
+      if (directSnap.exists()) {
+        docId = directSnap.id;
+        v = directSnap.data();
+      } else {
+        const snap = await getDocs(
+          query(collection(db, "voucher_codes"), where("code", "==", code))
+        );
+        if (!snap.empty) {
+          docId = snap.docs[0].id;
+          v = snap.docs[0].data();
+        }
+      }
+      if (!v) {
         setVoucherErr("Không tìm thấy mã ưu đãi này.");
         return;
       }
-      const d = snap.docs[0];
-      const v = d.data();
       if (v.status !== "available") {
         setVoucherErr("Mã ưu đãi này đã được sử dụng hoặc tạm khóa.");
         return;
@@ -95,7 +107,8 @@ export function CheckoutClient() {
         setVoucherErr("Mã này chỉ áp dụng tại quán, không dùng cho đơn Mer Online.");
         return;
       }
-      if (v.valid_to && typeof v.valid_to.toMillis === "function" && Date.now() > v.valid_to.toMillis()) {
+      const validTo = v.valid_to as { toMillis?: () => number } | undefined;
+      if (validTo && typeof validTo.toMillis === "function" && Date.now() > validTo.toMillis()) {
         setVoucherErr("Mã ưu đãi đã hết hạn.");
         return;
       }
@@ -108,7 +121,7 @@ export function CheckoutClient() {
       const vVal = Number(v.value) || 0;
       const maxD = Number(v.max_discount) || 0;
       setAppliedVoucher({
-        id: d.id,
+        id: docId,
         code,
         type: vType,
         value: vVal,
