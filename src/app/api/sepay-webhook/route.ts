@@ -3,7 +3,6 @@ import { getAdminServices } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const preferredRegion = ["sin1"];
 
 function extractMerchCode(content: string): string {
   const upper = String(content || "").toUpperCase().replace(/[^A-Z0-9]/g, " ");

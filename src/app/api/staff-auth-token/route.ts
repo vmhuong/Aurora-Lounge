@@ -4,7 +4,6 @@ import { getAdminServices } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const preferredRegion = ["sin1"];
 
 const PIN_SALT = "AURORA_PIN_SALT_2026_";
 

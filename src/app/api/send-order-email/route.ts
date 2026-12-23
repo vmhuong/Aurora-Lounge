@@ -2,7 +2,6 @@ import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 
 export async function POST(req: Request) {
   try {
