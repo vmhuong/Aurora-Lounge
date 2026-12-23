@@ -13,7 +13,14 @@ import { useApp } from "./AppProvider";
 
 export function CheckoutClient() {
   const router = useRouter();
-  const { cart, subtotal, clearCart, user, authLoading, showToast } = useApp();
+  const {
+    selectedCartItems: cart,
+    selectedSubtotal: subtotal,
+    clearSelectedFromCart,
+    user,
+    authLoading,
+    showToast,
+  } = useApp();
 
   const [delivery, setDelivery] = useState<"pickup" | "ship">("pickup");
   const [name, setName] = useState("");
@@ -164,7 +171,7 @@ export function CheckoutClient() {
         }),
       }).catch(() => {});
 
-      clearCart();
+      clearSelectedFromCart();
       showToast(`Đã tạo đơn hàng #${orderCode}!`);
       router.push(`/don-hang/${encodeURIComponent(orderCode)}`);
     } catch (err) {

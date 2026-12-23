@@ -76,7 +76,14 @@ interface AppContextValue {
   setUsePoints: (v: boolean) => void;
   addToCart: (product: MerchProduct, variant?: string, qty?: number) => void;
   changeQty: (index: number, delta: number) => void;
+  removeCartItems: (keys: string[]) => void;
   clearCart: () => void;
+  selectedCartKeys: string[];
+  toggleCartSelect: (key: string) => void;
+  toggleSelectAllCart: () => void;
+  clearSelectedFromCart: () => void;
+  selectedCartItems: CartItem[];
+  selectedSubtotal: number;
   wishlist: string[];
   toggleWishlist: (productId: string, productName?: string) => void;
   isWishlisted: (productId: string) => boolean;
@@ -109,6 +116,7 @@ export function useApp() {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [selectedCartKeys, setSelectedCartKeys] = useState<string[]>([]);
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [delivery, setDelivery] = useState<"pickup" | "ship">("pickup");
@@ -333,6 +341,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (remoteCart !== null) {
       setCart(remoteCart);
+      setSelectedCartKeys(remoteCart.map((c) => `${c.id}::${c.variant || ""}`));
     }
     const tierInfo = getTierFromSpend(totalSpend);
     setUser({
@@ -386,9 +395,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [loadMemberDoc]);
 
+  // Keep selectedCartKeys pruned of deleted items
+  useEffect(() => {
+    setSelectedCartKeys((prev) => {
+      const validSet = new Set(cart.map((item) => `${item.id}::${item.variant || ""}`));
+      if (prev.length === 0) return prev;
+      const next = prev.filter((k) => validSet.has(k));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [cart]);
+
   const addToCart = useCallback(
     (product: MerchProduct, variant?: string, qty = 1) => {
       const selectedVariant = variant || product.variants[0];
+      const key = `${product.id}::${selectedVariant || ""}`;
       setCart((prev) => {
         const idx = prev.findIndex((c) => c.id === product.id && c.variant === selectedVariant);
         let next: CartItem[];
@@ -412,6 +432,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         persistCartToAccount(next);
         return next;
       });
+      setSelectedCartKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
       showToast(`Đã thêm ${qty} × ${product.name} (${selectedVariant})`);
     },
     [showToast, persistCartToAccount]
@@ -433,8 +454,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => {
     setCart([]);
+    setSelectedCartKeys([]);
     persistCartToAccount([]);
   }, [persistCartToAccount]);
+
+  const removeCartItems = useCallback(
+    (keys: string[]) => {
+      if (!keys.length) return;
+      const removeSet = new Set(keys);
+      setCart((prev) => {
+        const next = prev.filter((item) => !removeSet.has(`${item.id}::${item.variant || ""}`));
+        persistCartToAccount(next);
+        return next;
+      });
+      setSelectedCartKeys((prev) => prev.filter((k) => !removeSet.has(k)));
+    },
+    [persistCartToAccount]
+  );
+
+  const toggleCartSelect = useCallback((key: string) => {
+    setSelectedCartKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  }, []);
+
+  const toggleSelectAllCart = useCallback(() => {
+    const allKeys = cart.map((item) => `${item.id}::${item.variant || ""}`);
+    setSelectedCartKeys((prev) => (prev.length === allKeys.length && allKeys.length > 0 ? [] : allKeys));
+  }, [cart]);
+
+  const clearSelectedFromCart = useCallback(() => {
+    if (!selectedCartKeys.length) return;
+    removeCartItems(selectedCartKeys);
+  }, [selectedCartKeys, removeCartItems]);
+
+  const selectedCartItems = cart.filter((item) =>
+    selectedCartKeys.includes(`${item.id}::${item.variant || ""}`)
+  );
+  const selectedSubtotal = selectedCartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const shippingFee = delivery === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
@@ -560,7 +617,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUsePoints,
         addToCart,
         changeQty,
+        removeCartItems,
         clearCart,
+        selectedCartKeys,
+        toggleCartSelect,
+        toggleSelectAllCart,
+        clearSelectedFromCart,
+        selectedCartItems,
+        selectedSubtotal,
         wishlist,
         toggleWishlist,
         isWishlisted,
