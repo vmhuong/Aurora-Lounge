@@ -44,13 +44,111 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
+const OWNER_ADMIN_EMAILS = new Set(["vmhuong05@gmail.com"]);
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
+    const idToken = typeof body?.idToken === "string" ? body.idToken.trim() : "";
     const inputId = String(body?.username || body?.email || "").trim().toLowerCase();
     const pass = String(body?.password || body?.pin || "").trim();
     const platformReq = String(body?.platform || "web").toLowerCase();
 
+    // Branch A: Exchange a valid Firebase Email/Password ID Token for Staff/Admin Custom Claims
+    if (idToken) {
+      const { adminAuth, adminDb } = await getAdminServices();
+      const decoded = await adminAuth.verifyIdToken(idToken);
+      const email = String(decoded.email || "").trim().toLowerCase();
+      if (!email) {
+        return NextResponse.json(
+          { error: "Tài khoản Firebase không có email hợp lệ." },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+
+      let matchedId = decoded.uid;
+      let matchedRole = "";
+      let matchedName = decoded.name || email;
+      let matchedPlatform = "web";
+      let matchedStatus = "active";
+
+      // Check 'staff' collection by email
+      const staffSnap = await adminDb.collection("staff").get();
+      for (const docSnap of staffSnap.docs) {
+        const s = docSnap.data() || {};
+        if (s.email && String(s.email).toLowerCase() === email) {
+          matchedId = docSnap.id;
+          matchedRole = String(s.role || "staff").trim().toLowerCase();
+          matchedName = String(s.name || s.username || matchedName);
+          matchedPlatform = String(s.platform || "web");
+          matchedStatus = String(s.status || "active");
+          break;
+        }
+      }
+
+      // Check 'admins' collection or owner admin email fallback
+      if (!matchedRole) {
+        const adminsSnap = await adminDb.collection("admins").get();
+        for (const docSnap of adminsSnap.docs) {
+          const a = docSnap.data() || {};
+          if (a.email && String(a.email).toLowerCase() === email) {
+            matchedId = docSnap.id;
+            matchedRole = String(a.role || "admin").trim().toLowerCase();
+            matchedName = String(a.name || matchedName);
+            break;
+          }
+        }
+      }
+
+      if (!matchedRole && OWNER_ADMIN_EMAILS.has(email)) {
+        matchedRole = "admin";
+        matchedName = decoded.name || "Vũ Mạnh Hưởng";
+      }
+
+      if (!matchedRole) {
+        return NextResponse.json(
+          { error: "Email này không có quyền truy cập trang quản trị." },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+
+      if (matchedStatus === "inactive" || matchedStatus === "locked") {
+        return NextResponse.json(
+          { error: "Tài khoản đã bị tạm khóa." },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+
+      const isAdminClaim = ["admin", "owner", "superadmin", "quản trị viên", "quan tri vien"].includes(matchedRole);
+      const isManagerClaim = ["manager", "quanly", "quan_ly", "quản lý"].includes(matchedRole);
+      const customToken = await adminAuth.createCustomToken(decoded.uid, {
+        role: isAdminClaim ? "admin" : isManagerClaim ? "manager" : matchedRole,
+        admin: isAdminClaim,
+        manager: isManagerClaim,
+        staff: true,
+        username: email,
+        name: matchedName,
+        platform: matchedPlatform,
+      });
+
+      return NextResponse.json(
+        {
+          ok: true,
+          customToken,
+          user: {
+            id: matchedId,
+            email,
+            username: email,
+            name: matchedName,
+            role: isAdminClaim ? "admin" : isManagerClaim ? "manager" : matchedRole,
+            platform: matchedPlatform,
+          },
+        },
+        { headers: CORS_HEADERS }
+      );
+    }
+
+    // Branch B: Staff username/email + password/PIN login
     if (!inputId || !pass) {
       return NextResponse.json(
         { error: "Vui lòng nhập tài khoản và mật khẩu/PIN." },
