@@ -228,7 +228,7 @@ export async function fetchMerchProductBySlug(
         ? Math.round(
             (reviews.reduce((s, r) => s + r.stars, 0) / reviews.length) * 10
           ) / 10
-        : product.rating;
+        : 0;
 
     return { ...product, reviews, rating: avgRating };
   } catch (err) {

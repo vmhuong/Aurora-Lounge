@@ -75,6 +75,7 @@ export function CartDrawer() {
   if (!mounted) return null;
 
   const allSelected = cart.length > 0 && selectedCartKeys.length === cart.length;
+  const selectedQty = selectedCartItems.reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
 
   const handleDeleteSelected = () => {
     if (!selectedCartKeys.length) return;
@@ -312,9 +313,9 @@ export function CartDrawer() {
         <div className="pt-4 border-t border-forest/15 space-y-3 text-xs">
           <div className="flex justify-between items-baseline text-sm">
             <span className="text-forest/70">
-              Tạm tính ({selectedCartItems.length} đã chọn)
+              Tạm tính ({selectedQty} sản phẩm)
             </span>
-            <span className="font-grotesk font-bold text-xl text-terra">
+            <span className="font-grotesk font-bold text-xl text-terra tabular-nums">
               {formatVND(selectedSubtotal)}
             </span>
           </div>
@@ -327,7 +328,7 @@ export function CartDrawer() {
             onClick={handleGoCheckout}
             className="btn-sheen w-full h-12 rounded-sm bg-forest hover:bg-terra disabled:bg-forest/30 disabled:cursor-not-allowed text-stonebg text-sm font-semibold cursor-pointer transition inline-flex items-center justify-center gap-2"
           >
-            Tiến hành thanh toán{selectedCartItems.length > 0 ? ` (${selectedCartItems.length})` : ""}{" "}
+            Tiến hành thanh toán{selectedQty > 0 ? ` (${selectedQty})` : ""}{" "}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

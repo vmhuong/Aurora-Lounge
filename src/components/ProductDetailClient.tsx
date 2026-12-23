@@ -127,9 +127,28 @@ export function ProductDetailClient({
                 ● Còn {activeStock} sản phẩm
               </span>
             </div>
-            <h1 className="font-grotesk font-semibold text-3xl md:text-4xl tracking-tight mt-2">
-              {product.name}
-            </h1>
+            <div className="flex items-start justify-between gap-3 mt-2">
+              <h1 className="font-grotesk font-semibold text-3xl md:text-4xl tracking-tight leading-tight">
+                {product.name}
+              </h1>
+              <button
+                type="button"
+                onClick={() => toggleWishlist(product.id, product.name)}
+                aria-label={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+                title={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+                className={`group w-9 h-9 rounded-sm border cursor-pointer transition-all duration-200 flex items-center justify-center shrink-0 mt-1 active:scale-90 ${
+                  liked
+                    ? "border-terra/60 bg-terra/10 text-terra heart-pop"
+                    : "border-forest/15 bg-transparent hover:border-terra hover:text-terra text-forest/55"
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 stroke-[1.75] transition-transform duration-200 group-hover:scale-110 ${
+                    liked ? "fill-terra" : ""
+                  }`}
+                />
+              </button>
+            </div>
             <div className="flex items-baseline gap-3 mt-3">
               <span className="font-grotesk font-bold text-3xl text-terra tabular-nums">
                 {formatVND(activePrice)}
@@ -185,7 +204,7 @@ export function ProductDetailClient({
             ) : (
               <>
                 <div className="text-xs font-semibold uppercase tracking-wider text-forest/70">
-                  Chọn phiên bản / Size: <span className="text-forest">{variant}</span>
+                  Chọn phiên bản: <span className="text-forest">{variant}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {variantOptions.map((vo) => {
@@ -246,19 +265,6 @@ export function ProductDetailClient({
             >
               <ShoppingBag className="w-4 h-4" /> Thêm vào giỏ
             </button>
-            <button
-              type="button"
-              onClick={() => toggleWishlist(product.id, product.name)}
-              aria-label={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
-              title={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
-              className={`w-12 h-12 rounded-sm border cursor-pointer transition-all duration-200 flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 ${
-                liked
-                  ? "border-terra bg-terra/10 text-terra heart-pop"
-                  : "border-forest/15 hover:border-terra hover:bg-terra/5 hover:text-terra text-forest/70"
-              }`}
-            >
-              <Heart className={`w-5 h-5 transition-transform duration-200 ${liked ? "fill-terra scale-110" : ""}`} />
-            </button>
           </div>
 
           <button
@@ -316,14 +322,25 @@ export function ProductDetailClient({
           <div className="text-[11px] font-mono uppercase tracking-widest text-ochre">
             Đánh giá đã xác minh
           </div>
-          <div className="flex items-end gap-3">
-            <span className="font-grotesk font-bold text-6xl leading-none">
-              {product.rating}
-            </span>
-            <span className="text-xs text-stonebg/70 pb-1">
-              / 5 · {product.reviews.length} nhận xét
-            </span>
-          </div>
+          {product.reviews.length > 0 ? (
+            <div className="flex items-end gap-3">
+              <span className="font-grotesk font-bold text-6xl leading-none">
+                {product.rating}
+              </span>
+              <span className="text-xs text-stonebg/70 pb-1">
+                / 5 · {product.reviews.length} nhận xét
+              </span>
+            </div>
+          ) : (
+            <div className="space-y-1.5 py-2">
+              <div className="font-grotesk font-semibold text-2xl text-stonebg">
+                Chưa có lượt đánh giá
+              </div>
+              <p className="text-xs text-stonebg/65 leading-relaxed">
+                Hãy là người đầu tiên chia sẻ trải nghiệm sau khi nhận sản phẩm này.
+              </p>
+            </div>
+          )}
           <p className="text-xs text-stonebg/70 leading-relaxed">
             Chỉ khách hàng đã mua và có đơn hàng ở trạng thái <strong>Hoàn tất</strong> mới có thể gửi đánh giá.
           </p>
