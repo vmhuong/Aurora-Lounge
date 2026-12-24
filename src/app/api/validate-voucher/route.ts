@@ -76,6 +76,20 @@ export async function POST(req: Request) {
       );
     }
 
+    const validFrom = v.valid_from as { toMillis?: () => number; seconds?: number } | undefined;
+    const validFromMs =
+      validFrom && typeof validFrom.toMillis === "function"
+        ? validFrom.toMillis()
+        : validFrom && typeof validFrom.seconds === "number"
+        ? validFrom.seconds * 1000
+        : 0;
+    if (validFromMs > 0 && Date.now() < validFromMs) {
+      return NextResponse.json(
+        { error: "Mã ưu đãi chưa đến ngày bắt đầu áp dụng." },
+        { status: 400 }
+      );
+    }
+
     const validTo = v.valid_to as { toMillis?: () => number; seconds?: number } | undefined;
     const validToMs =
       validTo && typeof validTo.toMillis === "function"
@@ -85,6 +99,37 @@ export async function POST(req: Request) {
         : 0;
     if (validToMs > 0 && Date.now() > validToMs) {
       return NextResponse.json({ error: "Mã ưu đãi đã hết hạn." }, { status: 400 });
+    }
+
+    // Kiểm tra chính chủ nếu voucher đặt owner_only = true (VD: voucher sinh nhật)
+    if (v.owner_only === true && (v.target_uid || v.target_email)) {
+      const authHeader = req.headers.get("authorization") || "";
+      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!idToken) {
+        return NextResponse.json(
+          { error: "Mã ưu đãi này dành riêng cho chính chủ. Vui lòng đăng nhập đúng tài khoản đã nhận mã." },
+          { status: 403 }
+        );
+      }
+      try {
+        const { adminAuth } = await getAdminServices();
+        const decoded = await adminAuth.verifyIdToken(idToken);
+        const matchUid = v.target_uid && decoded.uid === String(v.target_uid);
+        const matchEmail =
+          v.target_email &&
+          String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase();
+        if (!matchUid && !matchEmail) {
+          return NextResponse.json(
+            { error: "Mã ưu đãi này chỉ dành riêng cho tài khoản chính chủ đã nhận mã." },
+            { status: 403 }
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          { error: "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại để áp dụng mã chính chủ." },
+          { status: 401 }
+        );
+      }
     }
 
     const minBill = Number(v.min_bill) || 0;

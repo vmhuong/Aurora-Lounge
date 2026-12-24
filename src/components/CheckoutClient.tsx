@@ -15,7 +15,7 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
 import { createMerchOrderWithStock } from "@/lib/stock";
 import { buildMerchMemo } from "@/lib/vietqr";
@@ -78,9 +78,13 @@ export function CheckoutClient() {
     if (!code) return;
     setVoucherLoading(true);
     try {
+      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
       const res = await fetch("/api/validate-voucher", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({ code, subtotal }),
       });
       const data = await res.json().catch(() => ({}));
