@@ -26,7 +26,9 @@ function extractMerchCode(content: string): string {
 export async function POST(req: Request) {
   try {
     // Fail-closed webhook API key check (required in production)
-    const expectedKey = process.env.SEPAY_WEBHOOK_API_KEY?.trim();
+    const expectedKey =
+      process.env.SEPAY_WEBHOOK_API_KEY?.trim() ||
+      process.env.SEPAY_WEBHOOK_API_KEY_Web2?.trim();
     const isProd = process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
     if (!expectedKey) {
       if (isProd) {
