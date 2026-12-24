@@ -17,7 +17,6 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { formatVND, MAX_POINTS_RATIO, SHIPPING_FEE } from "@/lib/format";
-import { createMerchOrderWithStock } from "@/lib/stock";
 import { buildMerchMemo } from "@/lib/vietqr";
 import { useApp } from "./AppProvider";
 
