@@ -151,7 +151,21 @@ export async function GET(req: Request) {
       if (seenOrderIds.has(d.id)) return;
       const o = d.data() || {};
       const status = String(o.status || "settled").toLowerCase();
-      if (status === "cancelled") return;
+      const rawNote = String(o.note || "").toLowerCase();
+      if (
+        status === "cancelled" ||
+        status === "transferred" ||
+        status === "merged" ||
+        rawNote.includes("chuyển hết món") ||
+        rawNote.includes("gộp bàn")
+      ) {
+        return;
+      }
+      const isSettled = status === "settled" || status === "paid" || status === "completed";
+      const totalAmt = Number(o.total_amount ?? o.total ?? 0);
+      // Bỏ qua các đơn rỗng 0đ chưa từng thanh toán (tách/chuyển bàn cũ)
+      if (!isSettled && totalAmt === 0) return;
+
       const tsMs = toMillis(o.created_at || o.updated_at);
       const cleanTable = String(o.table_id || "").replace(/^bàn\s+/i, "").trim();
       combined.push({
@@ -160,9 +174,9 @@ export async function GET(req: Request) {
           id: `ord_${d.id}`,
           orderId: d.id,
           table_id: cleanTable,
-          total: Number(o.total_amount ?? o.total ?? 0),
+          total: totalAmt,
           dateLabel: formatDateVi(tsMs),
-          itemsSummary: status === "settled" || status === "paid" || status === "completed" ? "Đã thanh toán" : "Đang phục vụ",
+          itemsSummary: isSettled ? "Đã thanh toán" : "Đang phục vụ",
           isManualAdjust: false,
         },
       });
