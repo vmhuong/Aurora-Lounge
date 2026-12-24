@@ -28,7 +28,7 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { formatAuthError, formatVND } from "@/lib/format";
 import { refundOrderStock } from "@/lib/stock";
 import { useApp } from "./AppProvider";
@@ -546,19 +546,28 @@ export function AccountClient() {
     }
   };
 
-  const handleSendPhoneOtp = async () => {
-    const cleanPhone = linkPhone.trim().replace(/\s+/g, "");
-    if (!cleanPhone || cleanPhone.length < 9 || cleanPhone.length > 15) {
-      return showToast("Vui lòng nhập SĐT hợp lệ (9–15 số).");
-    }
+  const handleSendPhoneOtp = async (mode: "link" | "change" = "link") => {
     if (!user) return;
+    if (!user.emailVerified) {
+      setOtpError("Bạn cần xác minh địa chỉ email trước khi liên kết hoặc đổi SĐT.");
+      showToast("Vui lòng xác minh email trước.");
+      return;
+    }
+    const cleanPhone = linkPhone.trim().replace(/\s+/g, "");
+    if (!cleanPhone || cleanPhone.length < 9 || cleanPhone.length > 12) {
+      return showToast("Vui lòng nhập SĐT hợp lệ (9–12 số).");
+    }
     setOtpBusy(true);
     setOtpError(null);
     try {
+      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken(true) : "";
       const res = await fetch("/api/send-email-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: user.email, phone: cleanPhone }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ phone: cleanPhone, mode }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -566,7 +575,7 @@ export function AccountClient() {
         showToast(data.error || "Không thể gửi mã OTP.");
         return;
       }
-      setOtpToken(data.token);
+      setOtpToken(data.token || "redis");
       setOtpInput("");
       showToast(`Đã gửi mã OTP 6 số tới ${user.email}!`);
     } catch {
@@ -576,24 +585,28 @@ export function AccountClient() {
     }
   };
 
-  const handleVerifyOtpAndSubmitLink = async () => {
+  const handleVerifyOtpAndSubmitLink = async (mode: "link" | "change" = "link") => {
     const cleanPhone = linkPhone.trim().replace(/\s+/g, "");
     const cleanOtp = otpInput.trim();
     if (!/^\d{6}$/.test(cleanOtp)) {
       return showToast("Vui lòng nhập đủ 6 chữ số OTP.");
     }
-    if (!user || !db || !otpToken) return;
+    if (!user || !otpToken) return;
     setOtpBusy(true);
     setOtpError(null);
     try {
+      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken(true) : "";
       const res = await fetch("/api/verify-email-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
-          email: user.email,
           phone: cleanPhone,
           otp: cleanOtp,
           token: otpToken,
+          mode,
         }),
       });
       const data = await res.json();
@@ -602,21 +615,15 @@ export function AccountClient() {
         return;
       }
 
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      await addDoc(collection(db, "phone_link_requests"), {
-        uid: user.uid,
-        user_name: user.name,
-        email: user.email,
-        phone: cleanPhone,
-        verification_code: code,
-        email_otp_verified: true,
-        status: "pending_link",
-        created_at: serverTimestamp(),
-      });
       setLinkPhone("");
       setOtpToken(null);
       setOtpInput("");
-      showToast("Xác thực OTP thành công! Đã gửi yêu cầu liên kết SĐT chờ thu ngân duyệt.");
+      await reloadUser();
+      showToast(
+        mode === "change"
+          ? `Đã đổi SĐT liên kết sang ${data.linkedPhone} thành công!`
+          : `Đã liên kết SĐT ${data.linkedPhone} thành công!`
+      );
     } catch {
       setOtpError("Không thể hoàn tất xác thực OTP lúc này.");
     } finally {
@@ -1049,8 +1056,19 @@ export function AccountClient() {
         {tab === "link" && (
           <div className="space-y-5">
             <h2 className="font-grotesk font-bold text-2xl">
-              Liên kết SĐT tích điểm (Phương án C)
+              Liên kết SĐT tích điểm
             </h2>
+            {user.birthday && (
+              <div className="p-3.5 rounded-sm bg-stonebg border border-forest/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="text-forest/60">Ngày sinh (ưu đãi sinh nhật): </span>
+                  <strong className="font-mono text-forest">{user.birthday}</strong>
+                </div>
+                <span className="text-[11px] text-forest/55">
+                  Đã khóa · Muốn sửa vui lòng ra quầy Aurora
+                </span>
+              </div>
+            )}
             {pendingLink ? (
               <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="space-y-1">
@@ -1070,16 +1088,88 @@ export function AccountClient() {
                 </button>
               </div>
             ) : user.linkedPhone ? (
-              <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-emerald-900">
-                    Đã liên kết: {user.linkedPhone}
+              <div className="space-y-4">
+                <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-emerald-900">
+                      Đã liên kết: {user.linkedPhone}
+                    </div>
+                    <div className="text-xs text-emerald-700 mt-0.5">
+                      1 tài khoản ↔ 1 SĐT duy nhất (đồng bộ nguyên điểm &amp; lịch sử POS).
+                    </div>
                   </div>
-                  <div className="text-xs text-emerald-700 mt-0.5">
-                    1 tài khoản ↔ 1 SĐT duy nhất (đồng bộ nguyên điểm &amp; lịch sử POS).
-                  </div>
+                  <BadgeCheck className="w-5 h-5 text-emerald-700 shrink-0" />
                 </div>
-                <BadgeCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+
+                {(user.phoneChangeCount || 0) >= 1 ? (
+                  <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                    <strong>Đã dùng hết lượt tự đổi SĐT (1/1).</strong> Nếu cần đổi số điện thoại lần nữa, vui lòng tới cửa hàng Aurora để nhân viên hỗ trợ trực tiếp.
+                  </div>
+                ) : !user.emailVerified ? (
+                  <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    Bạn cần <strong>xác minh email</strong> ở khung phía trên trước khi đổi số điện thoại liên kết.
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-sm bg-stonebg border border-forest/15 space-y-3 text-xs">
+                    <div>
+                      <div className="font-semibold text-forest">Đổi số điện thoại liên kết</div>
+                      <p className="text-forest/65 mt-0.5">
+                        Bạn còn <strong>1 lượt tự đổi duy nhất</strong> qua mã OTP gửi về <strong>{user.email}</strong> (không cần chờ duyệt).
+                      </p>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="tel"
+                        value={linkPhone}
+                        onChange={(e) => {
+                          setLinkPhone(e.target.value);
+                          if (otpToken) setOtpToken(null);
+                        }}
+                        placeholder="Nhập SĐT mới muốn đổi sang..."
+                        className="flex-1 h-11 px-3.5 rounded-sm bg-white border border-forest/15 font-mono text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={otpBusy}
+                        onClick={() => handleSendPhoneOtp("change")}
+                        className="h-11 px-5 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                      >
+                        {otpBusy && !otpToken ? "Đang gửi..." : otpToken ? "Gửi lại OTP" : "Gửi OTP đổi SĐT"}
+                      </button>
+                    </div>
+                    {otpToken && (
+                      <div className="p-3.5 rounded-sm bg-emerald-50 border border-emerald-200 space-y-2.5">
+                        <div className="text-emerald-900">
+                          Nhập mã OTP 6 số gửi tới <strong>{user.email}</strong> để đổi SĐT ngay:
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={otpInput}
+                            onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                            placeholder="Nhập 6 số OTP..."
+                            className="flex-1 h-10 px-4 rounded-sm bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
+                          />
+                          <button
+                            type="button"
+                            disabled={otpBusy}
+                            onClick={() => handleVerifyOtpAndSubmitLink("change")}
+                            className="h-10 px-5 rounded-sm bg-terra hover:bg-terradark text-white font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {otpBusy ? "Đang xác thực..." : "Xác nhận đổi SĐT"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {otpError && (
+                      <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-red-700">
+                        {otpError}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="p-4 rounded-sm bg-stonebg text-xs text-forest/75">
@@ -1089,58 +1179,66 @@ export function AccountClient() {
 
             {!pendingLink && !user.linkedPhone && (
               <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="tel"
-                    value={linkPhone}
-                    onChange={(e) => {
-                      setLinkPhone(e.target.value);
-                      if (otpToken) setOtpToken(null);
-                    }}
-                    placeholder="Nhập SĐT muốn liên kết..."
-                    className="flex-1 h-11 px-3.5 rounded-sm bg-stonebg border border-forest/15 font-mono text-xs"
-                  />
-                  <button
-                    type="button"
-                    disabled={otpBusy}
-                    onClick={handleSendPhoneOtp}
-                    className="h-11 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
-                  >
-                    {otpBusy && !otpToken ? "Đang gửi..." : otpToken ? "Gửi lại OTP" : "Gửi mã OTP về Email"}
-                  </button>
-                </div>
-
-                {otpToken && (
-                  <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 space-y-3 text-xs">
-                    <div className="text-emerald-900">
-                      Mã OTP 6 số đã được gửi tới <strong>{user.email}</strong> (có hiệu lực 10 phút). Nhập mã bên dưới để hoàn tất gửi yêu cầu:
-                    </div>
+                {!user.emailVerified ? (
+                  <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    Bạn cần <strong>xác minh địa chỉ email</strong> ở khung phía trên trước khi liên kết số điện thoại.
+                  </div>
+                ) : (
+                  <>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={otpInput}
-                        onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                        placeholder="Nhập 6 số OTP..."
-                        className="flex-1 h-11 px-4 rounded-sm bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
+                        type="tel"
+                        value={linkPhone}
+                        onChange={(e) => {
+                          setLinkPhone(e.target.value);
+                          if (otpToken) setOtpToken(null);
+                        }}
+                        placeholder="Nhập SĐT muốn liên kết..."
+                        className="flex-1 h-11 px-3.5 rounded-sm bg-stonebg border border-forest/15 font-mono text-xs"
                       />
                       <button
                         type="button"
                         disabled={otpBusy}
-                        onClick={handleVerifyOtpAndSubmitLink}
-                        className="h-11 px-6 rounded-sm bg-terra hover:bg-terradark text-white text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                        onClick={() => handleSendPhoneOtp("link")}
+                        className="h-11 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
                       >
-                        {otpBusy ? "Đang xác thực..." : "Xác nhận OTP & Gửi yêu cầu"}
+                        {otpBusy && !otpToken ? "Đang gửi..." : otpToken ? "Gửi lại OTP" : "Gửi mã OTP về Email"}
                       </button>
                     </div>
-                  </div>
-                )}
 
-                {otpError && (
-                  <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-xs text-red-700">
-                    {otpError}
-                  </div>
+                    {otpToken && (
+                      <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 space-y-3 text-xs">
+                        <div className="text-emerald-900">
+                          Mã OTP 6 số đã được gửi tới <strong>{user.email}</strong> (có hiệu lực 10 phút). Nhập mã bên dưới để tự động liên kết ngay (không cần chờ duyệt):
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={otpInput}
+                            onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                            placeholder="Nhập 6 số OTP..."
+                            className="flex-1 h-11 px-4 rounded-sm bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
+                          />
+                          <button
+                            type="button"
+                            disabled={otpBusy}
+                            onClick={() => handleVerifyOtpAndSubmitLink("link")}
+                            className="h-11 px-6 rounded-sm bg-terra hover:bg-terradark text-white text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                          >
+                            {otpBusy ? "Đang xác thực..." : "Xác nhận OTP & Liên kết"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {otpError && (
+                      <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-xs text-red-700">
+                        {otpError}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -1674,7 +1772,7 @@ export function AccountClient() {
               type="submit"
               className="w-full h-11 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
             >
-              Gửi đánh giá (chờ duyệt)
+              Gửi đánh giá
             </button>
           </form>
         </div>

@@ -35,6 +35,7 @@ import {
 } from "@/lib/vietqr";
 import type { CartItem, MerchProduct } from "@/lib/types";
 import { CheckCircle2, Copy, X } from "lucide-react";
+import { CompleteProfileModal } from "@/components/CompleteProfileModal";
 
 interface MemberInfo {
   uid: string;
@@ -46,6 +47,8 @@ interface MemberInfo {
   tier: string;
   tierEarnRate: number;
   emailVerified: boolean;
+  birthday?: string | null;
+  phoneChangeCount?: number;
   savedPhone?: string;
   savedAddress?: string;
 }
@@ -273,6 +276,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let remoteCart: CartItem[] | null = null;
     let savedPhone = "";
     let savedAddress = "";
+    let birthday: string | null = null;
+    let phoneChangeCount = 0;
     if (db) {
       try {
         const userRef = doc(db, "users", fbUser.uid);
@@ -281,6 +286,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const data = snap.data();
           linkedPhone = typeof data.linked_phone === "string" && data.linked_phone ? normalizePhone(data.linked_phone) : null;
           points = typeof data.points_balance === "number" ? data.points_balance : 0;
+          birthday = typeof data.birthday === "string" && data.birthday.trim() ? data.birthday.trim() : null;
+          phoneChangeCount = typeof data.phone_change_count === "number" ? data.phone_change_count : 0;
           if (Array.isArray(data.wishlist)) {
             remoteWishlist = data.wishlist.map(String);
           }
@@ -370,6 +377,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tier: tierInfo.label,
       tierEarnRate: tierInfo.earnRate,
       emailVerified: fbUser.emailVerified,
+      birthday,
+      phoneChangeCount,
       savedPhone,
       savedAddress,
     });
@@ -839,6 +848,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </div>
+      )}
+      {user && !user.birthday && (
+        <CompleteProfileModal
+          email={user.email}
+          emailVerified={user.emailVerified}
+          linkedPhone={user.linkedPhone}
+          onResendVerification={async () => {
+            try {
+              await resendVerificationEmail();
+            } catch (err: unknown) {
+              showToast(formatAuthError(err, "Không thể gửi lại email lúc này."));
+            }
+          }}
+          onReloadUser={reloadUser}
+          onCompleted={refreshUserProfile}
+          showToast={showToast}
+        />
       )}
     </AppContext.Provider>
   );

@@ -1,0 +1,105 @@
+import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
+import { getAdminServices } from "@/lib/firebase-admin";
+import { normalizePhone } from "@/lib/format";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(req: Request) {
+  try {
+    const authHeader = req.headers.get("authorization") || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!idToken) {
+      return NextResponse.json({ error: "Vui lòng đăng nhập lại." }, { status: 401 });
+    }
+
+    const { adminAuth, adminDb: db } = await getAdminServices();
+    let decoded;
+    try {
+      decoded = await adminAuth.verifyIdToken(idToken);
+    } catch {
+      return NextResponse.json({ error: "Phiên đăng nhập đã hết hạn." }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const birthday = String(body?.birthday || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) {
+      return NextResponse.json(
+        { error: "Vui lòng chọn đúng ngày tháng năm sinh." },
+        { status: 400 }
+      );
+    }
+
+    const year = Number(birthday.slice(0, 4));
+    const nowYear = new Date().getFullYear();
+    const bDate = new Date(`${birthday}T00:00:00`);
+    if (
+      Number.isNaN(bDate.getTime()) ||
+      year < 1920 ||
+      year > nowYear ||
+      bDate.getTime() > Date.now()
+    ) {
+      return NextResponse.json(
+        { error: "Ngày tháng năm sinh không hợp lệ." },
+        { status: 400 }
+      );
+    }
+
+    const userRef = db.collection("users").doc(decoded.uid);
+    const snap = await userRef.get();
+    const uData = snap.exists ? snap.data() || {} : {};
+
+    // Ngày sinh chỉ cho phép lưu 1 lần duy nhất — không cho khách tự sửa
+    if (typeof uData.birthday === "string" && uData.birthday.trim().length > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Ngày sinh đã được lưu và không thể tự sửa. Vui lòng ra quầy Aurora để nhân viên hỗ trợ.",
+        },
+        { status: 403 }
+      );
+    }
+
+    await userRef.set(
+      {
+        birthday,
+        birthday_locked: true,
+        profile_completed_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    // Đồng bộ sang customers/{linked_phone} nếu đã có SĐT liên kết
+    const linkedPhone =
+      typeof uData.linked_phone === "string" ? normalizePhone(uData.linked_phone) : "";
+    if (linkedPhone) {
+      await db
+        .collection("customers")
+        .doc(linkedPhone)
+        .set({ birthday }, { merge: true });
+    }
+
+    await db.collection("audit_logs").add({
+      action: "MEMBER_BIRTHDAY_SET",
+      category: "SYSTEM",
+      details: `Khách cập nhật ngày sinh (${decoded.email || decoded.uid})`,
+      actor_name: String(decoded.name || decoded.email || "Khách hàng"),
+      actor_username: String(decoded.email || decoded.uid),
+      actor_role: "customer",
+      platform: "web2",
+      metadata: { status: "locked" },
+      created_at: FieldValue.serverTimestamp(),
+      timestamp_ms: Date.now(),
+    });
+
+    return NextResponse.json({ ok: true, birthday });
+  } catch (err) {
+    console.error("complete-profile error:", err);
+    return NextResponse.json(
+      { error: "Không thể lưu ngày sinh lúc này, vui lòng thử lại." },
+      { status: 500 }
+    );
+  }
+}
