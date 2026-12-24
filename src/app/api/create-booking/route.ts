@@ -151,13 +151,14 @@ export async function POST(req: Request) {
         );
       }
 
-      // 4. Write booking atomically
+      // 4. Write booking atomically + PII-free public slot in booking_slots
+      const safeZone = zone === "B" || zone === "C" ? zone : "A";
       tx.set(newBookingRef, {
         booking_code: code,
         source: "web2",
         user_uid: userUid,
         table_id: tableId,
-        zone: zone === "B" || zone === "C" ? zone : "A",
+        zone: safeZone,
         customer_name: customerName,
         customer_phone: cleanPhone,
         guests,
@@ -169,6 +170,16 @@ export async function POST(req: Request) {
         note,
         status: "pending_confirm",
         created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      });
+
+      tx.set(db.collection("booking_slots").doc(newBookingRef.id), {
+        table_id: tableId,
+        zone: safeZone,
+        booking_date: date,
+        booking_time: time,
+        reserved_at: `${date} ${time}`,
+        status: "pending_confirm",
         updated_at: FieldValue.serverTimestamp(),
       });
     });

@@ -75,59 +75,20 @@ export function CheckoutClient() {
   const handleApplyVoucher = async () => {
     const code = voucherInput.trim().toUpperCase();
     setVoucherErr("");
-    if (!code || !db) return;
+    if (!code) return;
     setVoucherLoading(true);
     try {
-      // Look up by document ID first (POS stores code as doc ID: voucher_codes/AUR-XXXX-XXXX)
-      let docId = "";
-      let v: Record<string, unknown> | null = null;
-      const directSnap = await getDoc(doc(db, "voucher_codes", code));
-      if (directSnap.exists()) {
-        docId = directSnap.id;
-        v = directSnap.data();
-      } else {
-        const snap = await getDocs(
-          query(collection(db, "voucher_codes"), where("code", "==", code))
-        );
-        if (!snap.empty) {
-          docId = snap.docs[0].id;
-          v = snap.docs[0].data();
-        }
-      }
-      if (!v) {
-        setVoucherErr("Không tìm thấy mã ưu đãi này.");
-        return;
-      }
-      if (v.status !== "available") {
-        setVoucherErr("Mã ưu đãi này đã được sử dụng hoặc tạm khóa.");
-        return;
-      }
-      const scope = String(v.scope || "store").toLowerCase();
-      if (scope !== "merch" && scope !== "both") {
-        setVoucherErr("Mã này chỉ áp dụng tại quán, không dùng cho đơn Mer Online.");
-        return;
-      }
-      const validTo = v.valid_to as { toMillis?: () => number } | undefined;
-      if (validTo && typeof validTo.toMillis === "function" && Date.now() > validTo.toMillis()) {
-        setVoucherErr("Mã ưu đãi đã hết hạn.");
-        return;
-      }
-      const minBill = Number(v.min_bill) || 0;
-      if (subtotal < minBill) {
-        setVoucherErr(`Đơn hàng tối thiểu ${formatVND(minBill)} để áp dụng mã này.`);
-        return;
-      }
-      const vType = String(v.type || "fixed");
-      const vVal = Number(v.value) || 0;
-      const maxD = Number(v.max_discount) || 0;
-      setAppliedVoucher({
-        id: docId,
-        code,
-        type: vType,
-        value: vVal,
-        maxDiscount: maxD,
-        label: vType === "percent" ? `Giảm ${vVal}%` : `Giảm ${formatVND(vVal)}`,
+      const res = await fetch("/api/validate-voucher", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, subtotal }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.voucher) {
+        setVoucherErr(data?.error || "Không thể kiểm tra mã lúc này, vui lòng thử lại.");
+        return;
+      }
+      setAppliedVoucher(data.voucher);
       showToast(`Đã áp dụng mã ${code}!`);
     } catch {
       setVoucherErr("Không thể kiểm tra mã lúc này, vui lòng thử lại.");

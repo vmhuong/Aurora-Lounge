@@ -113,10 +113,10 @@ export function BookingStudio({
     setPhone((prev) => prev || user.linkedPhone || "");
   }, [user]);
 
-  // Realtime subscribe to Firestore bookings for the chosen date
+  // Realtime subscribe to PII-free public booking_slots for the chosen date
   useEffect(() => {
     if (!db || !date) return;
-    const q = query(collection(db, "bookings"), where("booking_date", "==", date));
+    const q = query(collection(db, "booking_slots"), where("booking_date", "==", date));
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -147,7 +147,7 @@ export function BookingStudio({
         });
         setLiveSlots(active);
       },
-      (err) => console.warn("bookings onSnapshot error:", err)
+      (err) => console.warn("booking_slots onSnapshot error:", err)
     );
     return () => unsub();
   }, [date]);
