@@ -1490,29 +1490,35 @@ export function AccountClient() {
                 {myVouchers.map((v) => {
                   const active = v.status === "available";
                   const isRevealed = revealedVoucherIds.has(v.id);
-                  const maskedCode = "•".repeat(Math.max(8, Math.min(12, v.code.length)));
+                  const maskedCode = "•".repeat(Math.max(8, Math.min(10, v.code.length)));
                   const cleanTitle = v.campaign_name
                     .replace(/\s*\(CRM\)\s*/gi, "")
                     .replace(/\s*\(AUTO\)\s*/gi, "")
                     .trim();
                   const displayTitle =
-                    v.source === "crm_manual" || /ưu đãi riêng/i.test(cleanTitle)
-                      ? "Quà tặng dành riêng cho bạn"
+                    v.source === "birthday_auto"
+                      ? "Ưu đãi sinh nhật"
+                      : v.source === "crm_manual" || /ưu đãi riêng|dành riêng/i.test(cleanTitle)
+                      ? "Quà tặng riêng"
                       : cleanTitle || "Ưu đãi Aurora";
                   const expLabel = v.valid_to_ms
-                    ? new Date(v.valid_to_ms).toLocaleDateString("vi-VN")
+                    ? new Date(v.valid_to_ms).toLocaleDateString("vi-VN", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        year: "numeric",
+                      })
                     : "Không giới hạn";
                   const scopeLabel =
                     v.scope === "both" ? "Tại quán & Online" : v.scope === "merch" ? "Mua Online" : "Tại quán";
                   const discountLabel = v.type === "percent" ? `Giảm ${v.value}%` : `Giảm ${formatVND(v.value)}`;
                   const stLabel =
                     v.status === "available"
-                      ? "Sẵn sàng dùng"
+                      ? "Khả dụng"
                       : v.status === "upcoming"
-                      ? "Chưa đến ngày"
+                      ? "Sắp mở"
                       : v.status === "used"
-                      ? "Đã sử dụng"
-                      : "Đã hết hạn";
+                      ? "Đã dùng"
+                      : "Hết hạn";
                   const toggleReveal = () => {
                     setRevealedVoucherIds((prev) => {
                       const next = new Set(prev);
@@ -1524,61 +1530,89 @@ export function AccountClient() {
                   return (
                     <div
                       key={v.id}
-                      className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition ${
-                        active ? "bg-white border-ochre/40 shadow-2xs" : "bg-stonebg/50 border-forest/10 opacity-70"
+                      className={`relative overflow-hidden rounded-2xl border flex flex-col justify-between transition ${
+                        active
+                          ? "bg-white border-forest/15 shadow-sm hover:shadow-md"
+                          : "bg-stonebg/50 border-forest/10 opacity-70"
                       }`}
                     >
-                      <div className="space-y-1.5">
+                      {/* Top Accent Strip */}
+                      <div className={`h-1 w-full ${active ? "bg-gradient-to-r from-forest via-ochre to-terra" : "bg-forest/15"}`} />
+
+                      <div className="p-5 pb-4 space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-terra">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-terra truncate">
                             {displayTitle}
                           </span>
                           <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                            className={`inline-flex items-center gap-1.5 text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
                               active
                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : "bg-white text-forest/55 border-forest/15"
+                                : "bg-stonebg text-forest/55 border-forest/10"
                             }`}
                           >
+                            {active && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                             {stLabel}
                           </span>
                         </div>
-                        <div className="font-grotesk font-bold text-xl text-forest">{discountLabel}</div>
-                        <div className="text-[11px] text-forest/65">
-                          {scopeLabel} · {v.min_bill > 0 ? `Đơn từ ${formatVND(v.min_bill)}` : "Không tối thiểu"}
-                        </div>
-                        <div className="text-[11px] text-forest/55">
-                          Hạn dùng: <strong>{expLabel}</strong>
+
+                        <div>
+                          <div className="font-grotesk font-bold text-2xl sm:text-[26px] tracking-tight text-forest leading-none">
+                            {discountLabel}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-forest/65 mt-2">
+                            <span>{scopeLabel}</span>
+                            <span className="text-forest/25">•</span>
+                            <span>{v.min_bill > 0 ? `Đơn từ ${formatVND(v.min_bill)}` : "Không tối thiểu"}</span>
+                          </div>
+                          <div className="text-[11px] text-forest/50 mt-1">
+                            HSD: <strong className="font-mono font-semibold text-forest/75">{expLabel}</strong>
+                          </div>
                         </div>
                       </div>
-                      <div className="pt-2.5 border-t border-forest/10 flex items-center justify-between gap-2">
-                        <span className={`font-mono font-bold text-sm text-forest select-all ${isRevealed ? "tracking-wider" : "tracking-[0.22em] text-forest/60"}`}>
-                          {isRevealed ? v.code : maskedCode}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={toggleReveal}
-                            title={isRevealed ? "Ẩn mã voucher" : "Hiện mã voucher"}
-                            aria-label={isRevealed ? "Ẩn mã" : "Hiện mã"}
-                            className="w-8 h-8 rounded-lg border border-forest/15 bg-stonebg/60 hover:bg-stonebg text-forest/75 hover:text-forest inline-flex items-center justify-center cursor-pointer transition"
+
+                      {/* Dashed ticket perforation with subtle side notches */}
+                      <div className="relative flex items-center">
+                        <div className="w-3 h-6 rounded-r-full bg-[#f6f1ea] border-y border-r border-forest/12 -ml-px" />
+                        <div className="flex-1 border-t border-dashed border-forest/15 mx-1" />
+                        <div className="w-3 h-6 rounded-l-full bg-[#f6f1ea] border-y border-l border-forest/12 -mr-px" />
+                      </div>
+
+                      {/* Integrated code bar */}
+                      <div className="px-5 py-3.5">
+                        <div className="h-10 rounded-xl bg-stonebg/80 border border-forest/10 pl-3.5 pr-1.5 flex items-center justify-between gap-2">
+                          <span
+                            className={`font-mono font-bold text-[13px] select-all truncate ${
+                              isRevealed ? "tracking-[0.12em] text-forest" : "tracking-[0.26em] text-forest/50"
+                            }`}
                           >
-                            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          </button>
-                          {active && (
+                            {isRevealed ? v.code : maskedCode}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(v.code);
-                                showToast("Đã sao chép mã ưu đãi!");
-                              }}
-                              title="Sao chép mã voucher"
-                              aria-label="Sao chép mã"
-                              className="w-8 h-8 rounded-lg bg-forest hover:bg-terra text-stonebg inline-flex items-center justify-center cursor-pointer transition"
+                              onClick={toggleReveal}
+                              title={isRevealed ? "Ẩn mã" : "Hiện mã"}
+                              aria-label={isRevealed ? "Ẩn mã" : "Hiện mã"}
+                              className="w-7 h-7 rounded-lg hover:bg-white text-forest/65 hover:text-forest inline-flex items-center justify-center cursor-pointer transition"
                             >
-                              <Copy className="w-3.5 h-3.5" />
+                              {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                             </button>
-                          )}
+                            {active && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(v.code);
+                                  showToast("Đã sao chép mã ưu đãi!");
+                                }}
+                                title="Sao chép mã"
+                                aria-label="Sao chép mã"
+                                className="w-7 h-7 rounded-lg bg-forest hover:bg-terra text-stonebg inline-flex items-center justify-center cursor-pointer transition"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
