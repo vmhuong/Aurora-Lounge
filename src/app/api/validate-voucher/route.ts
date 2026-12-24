@@ -21,7 +21,9 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const code = String(body?.code || "").trim().toUpperCase();
+    const rawCode = String(body?.code || "").trim().toUpperCase();
+    const compactCode = rawCode.replace(/[-\s]+/g, "");
+    const code = compactCode;
     const subtotal = Math.max(0, Number(body?.subtotal) || 0);
 
     if (!code || code.length < 3 || code.length > 40) {
@@ -37,10 +39,17 @@ export async function POST(req: Request) {
     if (directSnap.exists) {
       docId = directSnap.id;
       v = directSnap.data() || null;
-    } else {
+    } else if (rawCode && rawCode !== code) {
+      const legacySnap = await db.collection("voucher_codes").doc(rawCode).get();
+      if (legacySnap.exists) {
+        docId = legacySnap.id;
+        v = legacySnap.data() || null;
+      }
+    }
+    if (!v) {
       const snap = await db
         .collection("voucher_codes")
-        .where("code", "==", code)
+        .where("code", "in", rawCode !== code ? [code, rawCode] : [code])
         .limit(1)
         .get();
       if (!snap.empty) {
