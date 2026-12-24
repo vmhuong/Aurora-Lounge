@@ -124,7 +124,23 @@ export function AccountClient() {
   } = useApp();
 
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login");
-  const [tab, setTab] = useState<"link" | "bookings" | "dine" | "merch" | "wishlist">("link");
+  const [tab, setTab] = useState<"link" | "vouchers" | "bookings" | "dine" | "merch" | "wishlist">("link");
+  const [myVouchers, setMyVouchers] = useState<Array<{
+    id: string;
+    code: string;
+    campaign_name: string;
+    source: string;
+    scope: string;
+    type: string;
+    value: number;
+    max_discount: number;
+    min_bill: number;
+    owner_only: boolean;
+    custom_message: string;
+    valid_from_ms: number;
+    valid_to_ms: number;
+    status: "available" | "upcoming" | "used" | "expired";
+  }>>([]);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [forgotEmail, setForgotEmail] = useState("");
@@ -301,6 +317,7 @@ export function AccountClient() {
   useEffect(() => {
     if (!user?.uid) {
       setDineOrders([]);
+      setMyVouchers([]);
       return;
     }
     let cancelled = false;
@@ -309,13 +326,17 @@ export function AccountClient() {
         const fbUser = auth?.currentUser;
         if (!fbUser) return;
         const idToken = await fbUser.getIdToken();
-        const res = await fetch("/api/member/history", {
-          headers: { Authorization: `Bearer ${idToken}` },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && Array.isArray(data?.history)) {
-          setDineOrders(data.history as DineOrderRow[]);
+        const [histRes, vRes] = await Promise.all([
+          fetch("/api/member/history", { headers: { Authorization: `Bearer ${idToken}` } }),
+          fetch("/api/member/vouchers", { headers: { Authorization: `Bearer ${idToken}` } }),
+        ]);
+        if (!cancelled && histRes.ok) {
+          const data = await histRes.json();
+          if (Array.isArray(data?.history)) setDineOrders(data.history as DineOrderRow[]);
+        }
+        if (!cancelled && vRes.ok) {
+          const vData = await vRes.json();
+          if (Array.isArray(vData?.vouchers)) setMyVouchers(vData.vouchers);
         }
       } catch {
         // ignore offline
@@ -888,6 +909,7 @@ export function AccountClient() {
         <div className="bg-white/90 rounded-2xl p-2 border border-forest/10 text-xs font-semibold space-y-0.5 shadow-2xs">
           {[
             { key: "link", label: "Hồ sơ & Liên kết SĐT" },
+            { key: "vouchers", label: `Ví voucher (${myVouchers.filter((v) => v.status === "available").length})` },
             { key: "bookings", label: `Đặt bàn của tôi (${myBookings.length})` },
             { key: "merch", label: `Đơn hàng & Đánh giá (${merchOrders.length})` },
             { key: "wishlist", label: `Sản phẩm yêu thích (${wishlist.length})` },
@@ -896,7 +918,7 @@ export function AccountClient() {
             <button
               key={t.key}
               type="button"
-              onClick={() => setTab(t.key as "link" | "bookings" | "dine" | "merch" | "wishlist")}
+              onClick={() => setTab(t.key as "link" | "vouchers" | "bookings" | "dine" | "merch" | "wishlist")}
               className={`w-full text-left px-4 py-3 rounded-xl cursor-pointer transition ${
                 tab === t.key ? "bg-forest text-stonebg shadow-xs" : "text-forest/80 hover:bg-forest/5 hover:text-forest"
               }`}
@@ -1444,6 +1466,89 @@ export function AccountClient() {
                 Đánh giá Google Maps <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
+          </div>
+        )}
+
+        {tab === "vouchers" && (
+          <div className="space-y-4">
+            <div className="pb-3 border-b border-forest/10">
+              <h2 className="font-grotesk font-bold text-2xl text-forest">Ví voucher của tôi</h2>
+              <p className="text-xs text-forest/60 mt-1">
+                Toàn bộ mã ưu đãi sinh nhật và quà tặng riêng đã gửi cho tài khoản của bạn.
+              </p>
+            </div>
+            {myVouchers.length === 0 ? (
+              <div className="py-12 text-center text-xs text-forest/55 bg-stonebg/60 rounded-xl border border-forest/10">
+                Hiện bạn chưa có voucher riêng nào. Các ưu đãi sinh nhật &amp; tri ân sẽ tự động xuất hiện tại đây!
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-3.5">
+                {myVouchers.map((v) => {
+                  const active = v.status === "available";
+                  const expLabel = v.valid_to_ms
+                    ? new Date(v.valid_to_ms).toLocaleDateString("vi-VN")
+                    : "Không giới hạn";
+                  const scopeLabel =
+                    v.scope === "both" ? "Tại quán & Mer Online" : v.scope === "merch" ? "Mer Online" : "Tại quán (POS)";
+                  const discountLabel = v.type === "percent" ? `Giảm ${v.value}%` : `Giảm ${formatVND(v.value)}`;
+                  const stLabel =
+                    v.status === "available"
+                      ? "Sẵn sàng dùng"
+                      : v.status === "upcoming"
+                      ? "Chưa đến ngày"
+                      : v.status === "used"
+                      ? "Đã sử dụng"
+                      : "Đã hết hạn";
+                  return (
+                    <div
+                      key={v.id}
+                      className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition ${
+                        active ? "bg-white border-ochre/40 shadow-2xs" : "bg-stonebg/50 border-forest/10 opacity-70"
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-terra">
+                            {v.campaign_name}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                              active
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-white text-forest/55 border-forest/15"
+                            }`}
+                          >
+                            {stLabel}
+                          </span>
+                        </div>
+                        <div className="font-grotesk font-bold text-xl text-forest">{discountLabel}</div>
+                        <div className="text-[11px] text-forest/65">
+                          {scopeLabel} · {v.min_bill > 0 ? `Đơn từ ${formatVND(v.min_bill)}` : "Không tối thiểu"}
+                        </div>
+                        <div className="text-[11px] text-forest/55">
+                          Hạn dùng: <strong>{expLabel}</strong>
+                        </div>
+                      </div>
+                      <div className="pt-2.5 border-t border-forest/10 flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-sm tracking-wider text-forest">{v.code}</span>
+                        {active && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(v.code);
+                              showToast(`Đã chép mã ${v.code}!`);
+                            }}
+                            className="h-8 px-3 rounded-lg bg-forest hover:bg-terra text-stonebg text-[11px] font-semibold cursor-pointer transition"
+                          >
+                            Sao chép
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

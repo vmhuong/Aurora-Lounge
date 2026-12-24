@@ -1,0 +1,29 @@
+name: Birthday Voucher Expiry Reminder
+
+on:
+  schedule:
+    # Chay luc 09:30 sang gio VN (02:30 UTC) ngay 25-28 hang thang de nhac truoc han 3 ngay
+    - cron: "30 2 25-28 * *"
+  workflow_dispatch:
+
+jobs:
+  remind-birthday-vouchers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/birthday-reminder
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "ERROR: Missing GitHub Secret CRON_SECRET."
+            exit 1
+          fi
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X GET \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "https://aurora-lounge.vercel.app/api/cron/birthday-reminder")
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          CODE=$(echo "$RESPONSE" | tail -n1)
+          echo "HTTP $CODE: $BODY"
+          if [ "$CODE" -lt 200 ] || [ "$CODE" -ge 300 ]; then
+            exit 1
+          fi
