@@ -72,6 +72,11 @@ async function runExpirePendingOrders() {
         const freshOrder = freshOrderSnap.data() || {};
         if (freshOrder.status !== "pending_payment") return false;
 
+        // Read voucher doc BEFORE any writes inside the transaction (Firestore requirement)
+        const usedVoucherCode = String(freshOrder.voucher_code || "").trim().toUpperCase();
+        const vRef = usedVoucherCode ? db.collection("voucher_codes").doc(usedVoucherCode) : null;
+        const vSnap = vRef ? await tx.get(vRef) : null;
+
         // Restore variant/combo & total stock atomically if reserved & not yet refunded
         if (freshOrder.stock_reserved && !freshOrder.stock_refunded) {
           const items = Array.isArray(freshOrder.items) ? freshOrder.items : [];
@@ -140,6 +145,19 @@ async function runExpirePendingOrders() {
             if (groups && groups.length > 0) patch.option_groups = groups;
             tx.update(pSnap.ref, patch);
           });
+        }
+
+        // Hoàn lại mã voucher (nếu đơn có áp voucher sinh nhật / voucher riêng)
+        if (vRef && vSnap && vSnap.exists) {
+          const vd = vSnap.data() || {};
+          if (vd.status === "applied" || vd.status === "used") {
+            tx.update(vRef, {
+              status: "available",
+              used_by_order: FieldValue.delete(),
+              applied_table: FieldValue.delete(),
+              updated_at: FieldValue.serverTimestamp(),
+            });
+          }
         }
 
         tx.update(docSnap.ref, {
