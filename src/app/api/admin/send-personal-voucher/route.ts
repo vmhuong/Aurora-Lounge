@@ -94,9 +94,9 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const recipientEmail = String(body?.email || "").trim().toLowerCase();
-    const recipientName = String(body?.name || "Quý khách").trim().slice(0, 120);
-    const recipientPhone = normalizePhone(body?.phone);
-    const recipientUid = String(body?.uid || "").trim();
+    let recipientName = String(body?.name || "Quý khách").trim().slice(0, 120);
+    let recipientPhone = normalizePhone(body?.phone);
+    let recipientUid = String(body?.uid || "").trim();
 
     const type = body?.type === "percent" ? "percent" : "fixed";
     const value = Math.max(0, Number(body?.value) || 0);
@@ -115,6 +115,21 @@ export async function POST(req: Request) {
     }
     if (value <= 0 || (type === "percent" && value > 100)) {
       return NextResponse.json({ error: "Giá trị giảm giá không hợp lệ." }, { status: 400, headers });
+    }
+
+    // Lớp khóa cuối: luôn đối chiếu lại với Firestore theo email để không bao giờ gán nhầm SĐT/UID người khác
+    const userByEmail = await db.collection("users").where("email", "==", recipientEmail).limit(1).get();
+    if (!userByEmail.empty) {
+      const uDoc = userByEmail.docs[0];
+      const u = uDoc.data() || {};
+      recipientUid = uDoc.id;
+      recipientPhone = normalizePhone(u.linked_phone);
+      if ((!body?.name || body.name === "Quý khách") && u.displayName) {
+        recipientName = String(u.displayName).trim().slice(0, 120);
+      }
+    } else {
+      recipientUid = "";
+      recipientPhone = "";
     }
 
     const code = generateCode("VIP");
