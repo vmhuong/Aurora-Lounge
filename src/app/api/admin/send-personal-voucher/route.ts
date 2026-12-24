@@ -149,7 +149,7 @@ export async function POST(req: Request) {
     await db.collection("voucher_codes").doc(code).set({
       code,
       campaign_id: "crm_manual",
-      campaign_name: "Ưu đãi riêng (CRM)",
+      campaign_name: "Quà tặng dành riêng cho bạn",
       source: "crm_manual",
       scope,
       type,

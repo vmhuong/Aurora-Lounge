@@ -6,7 +6,10 @@ import {
   BadgeCheck,
   Calendar,
   Coins,
+  Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Heart,
   Lock,
   Mail,
@@ -125,6 +128,7 @@ export function AccountClient() {
 
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login");
   const [tab, setTab] = useState<"link" | "vouchers" | "bookings" | "dine" | "merch" | "wishlist">("link");
+  const [revealedVoucherIds, setRevealedVoucherIds] = useState<Set<string>>(new Set());
   const [myVouchers, setMyVouchers] = useState<Array<{
     id: string;
     code: string;
@@ -1485,11 +1489,21 @@ export function AccountClient() {
               <div className="grid sm:grid-cols-2 gap-3.5">
                 {myVouchers.map((v) => {
                   const active = v.status === "available";
+                  const isRevealed = revealedVoucherIds.has(v.id);
+                  const maskedCode = "•".repeat(Math.max(8, Math.min(12, v.code.length)));
+                  const cleanTitle = v.campaign_name
+                    .replace(/\s*\(CRM\)\s*/gi, "")
+                    .replace(/\s*\(AUTO\)\s*/gi, "")
+                    .trim();
+                  const displayTitle =
+                    v.source === "crm_manual" || /ưu đãi riêng/i.test(cleanTitle)
+                      ? "Quà tặng dành riêng cho bạn"
+                      : cleanTitle || "Ưu đãi Aurora";
                   const expLabel = v.valid_to_ms
                     ? new Date(v.valid_to_ms).toLocaleDateString("vi-VN")
                     : "Không giới hạn";
                   const scopeLabel =
-                    v.scope === "both" ? "Tại quán & Mer Online" : v.scope === "merch" ? "Mer Online" : "Tại quán (POS)";
+                    v.scope === "both" ? "Tại quán & Online" : v.scope === "merch" ? "Mua Online" : "Tại quán";
                   const discountLabel = v.type === "percent" ? `Giảm ${v.value}%` : `Giảm ${formatVND(v.value)}`;
                   const stLabel =
                     v.status === "available"
@@ -1499,6 +1513,14 @@ export function AccountClient() {
                       : v.status === "used"
                       ? "Đã sử dụng"
                       : "Đã hết hạn";
+                  const toggleReveal = () => {
+                    setRevealedVoucherIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(v.id)) next.delete(v.id);
+                      else next.add(v.id);
+                      return next;
+                    });
+                  };
                   return (
                     <div
                       key={v.id}
@@ -1509,7 +1531,7 @@ export function AccountClient() {
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10.5px] font-semibold uppercase tracking-wider text-terra">
-                            {v.campaign_name}
+                            {displayTitle}
                           </span>
                           <span
                             className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
@@ -1530,19 +1552,34 @@ export function AccountClient() {
                         </div>
                       </div>
                       <div className="pt-2.5 border-t border-forest/10 flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-sm tracking-wider text-forest">{v.code}</span>
-                        {active && (
+                        <span className={`font-mono font-bold text-sm text-forest select-all ${isRevealed ? "tracking-wider" : "tracking-[0.22em] text-forest/60"}`}>
+                          {isRevealed ? v.code : maskedCode}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(v.code);
-                              showToast(`Đã chép mã ${v.code}!`);
-                            }}
-                            className="h-8 px-3 rounded-lg bg-forest hover:bg-terra text-stonebg text-[11px] font-semibold cursor-pointer transition"
+                            onClick={toggleReveal}
+                            title={isRevealed ? "Ẩn mã voucher" : "Hiện mã voucher"}
+                            aria-label={isRevealed ? "Ẩn mã" : "Hiện mã"}
+                            className="w-8 h-8 rounded-lg border border-forest/15 bg-stonebg/60 hover:bg-stonebg text-forest/75 hover:text-forest inline-flex items-center justify-center cursor-pointer transition"
                           >
-                            Sao chép
+                            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
-                        )}
+                          {active && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(v.code);
+                                showToast("Đã sao chép mã ưu đãi!");
+                              }}
+                              title="Sao chép mã voucher"
+                              aria-label="Sao chép mã"
+                              className="w-8 h-8 rounded-lg bg-forest hover:bg-terra text-stonebg inline-flex items-center justify-center cursor-pointer transition"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
