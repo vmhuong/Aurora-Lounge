@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   BadgeCheck,
+  Calendar,
   Coins,
   ExternalLink,
   Heart,
+  Lock,
   Mail,
   MailCheck,
   MapPin,
+  Phone,
   Plus,
   ShieldCheck,
   Star,
@@ -824,50 +827,69 @@ export function AccountClient() {
   return (
     <div className="grid lg:grid-cols-12 gap-7 items-start">
       <aside className="lg:col-span-4 space-y-5">
-        <div className="bg-forest text-stonebg rounded-md p-7 flex flex-col justify-between gap-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-ochre/15 border border-ochre/35 text-[11px] font-mono uppercase tracking-wider text-ochre font-semibold">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#16211c] via-[#1c2922] to-[#0f1713] text-stonebg p-6 sm:p-7 shadow-lg border border-ochre/20 flex flex-col justify-between gap-6">
+          {/* Subtle luxury glow accents */}
+          <div className="pointer-events-none absolute -top-16 -right-16 w-48 h-48 rounded-full bg-ochre/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-16 -left-12 w-40 h-40 rounded-full bg-emerald-500/10 blur-3xl" />
+
+          <div className="relative flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ochre/15 border border-ochre/35 text-[10.5px] font-mono uppercase tracking-[0.14em] text-ochre font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-ochre" />
               {user.tier} · Tích {user.tierEarnRate}%
             </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
+            <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-stonebg/40">
+              Aurora Card
+            </span>
           </div>
-          <div>
-            <div className="font-grotesk font-bold text-3xl leading-tight">{user.name}</div>
-            <div className="text-xs text-stonebg/65 mt-0.5 break-all">{user.email}</div>
-          </div>
-          <div className="pt-4 border-t border-stonebg/15 space-y-2.5">
-            <div>
-              <div className="text-[10px] font-mono uppercase text-stonebg/60 tracking-wider">
-                Điểm khả dụng
-              </div>
-              <div className="font-grotesk font-bold text-2xl sm:text-[28px] text-ochre tabular-nums leading-tight mt-0.5">
-                {formatVND(user.points)}
-              </div>
+
+          <div className="relative">
+            <div className="font-grotesk font-bold text-2xl sm:text-[28px] tracking-tight leading-tight">
+              {user.name}
             </div>
-            <div className="flex flex-col gap-1 text-[11px] text-stonebg/75 pt-1 border-t border-stonebg/10">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-stonebg/55">SĐT tích điểm</span>
-                <span className="font-mono font-semibold text-stonebg">
-                  {user.linkedPhone || "Chưa liên kết"}
-                </span>
-              </div>
-              {user.linkedPhone && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-stonebg/55">Chi tiêu tích lũy</span>
-                  <span className="font-semibold text-stonebg tabular-nums">
-                    {formatVND(user.totalSpend)}
-                  </span>
-                </div>
+            <div className="flex items-center gap-1.5 text-xs text-stonebg/65 mt-1 break-all">
+              {user.emailVerified && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Email đã xác minh" />
               )}
+              <span>{user.email}</span>
+            </div>
+          </div>
+
+          <div className="relative pt-4 border-t border-stonebg/12 space-y-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-stonebg/55 tracking-[0.16em]">
+                  Điểm khả dụng
+                </div>
+                <div className="font-grotesk font-bold text-3xl text-ochre tabular-nums leading-tight mt-0.5 flex items-baseline gap-1.5">
+                  <span>{formatVND(user.points).replace(/\s*đ$/i, "")}</span>
+                  <span className="text-xs font-medium text-ochre/75 uppercase tracking-wider">điểm</span>
+                </div>
+              </div>
+              <Coins className="w-5 h-5 text-ochre/50 shrink-0" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-stonebg/10 text-[11px]">
+              <div>
+                <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">SĐT tích điểm</div>
+                <div className="font-mono font-semibold text-stonebg mt-0.5">
+                  {user.linkedPhone || "Chưa liên kết"}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">Chi tiêu tích lũy</div>
+                <div className="font-semibold text-stonebg tabular-nums mt-0.5">
+                  {formatVND(user.totalSpend)}
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="bg-white/85 rounded-sm p-2.5 border border-forest/10 text-xs font-semibold space-y-1">
+        <div className="bg-white/90 rounded-2xl p-2 border border-forest/10 text-xs font-semibold space-y-0.5 shadow-2xs">
           {[
-            { key: "link", label: "Liên kết SĐT tại quán" },
+            { key: "link", label: "Hồ sơ & Liên kết SĐT" },
             { key: "bookings", label: `Đặt bàn của tôi (${myBookings.length})` },
-            { key: "merch", label: `Đơn Mer & Đánh giá (${merchOrders.length})` },
+            { key: "merch", label: `Đơn hàng & Đánh giá (${merchOrders.length})` },
             { key: "wishlist", label: `Sản phẩm yêu thích (${wishlist.length})` },
             { key: "dine", label: `Lịch sử sử dụng (${dineOrders.length})` },
           ].map((t) => (
@@ -875,24 +897,25 @@ export function AccountClient() {
               key={t.key}
               type="button"
               onClick={() => setTab(t.key as "link" | "bookings" | "dine" | "merch" | "wishlist")}
-              className={`w-full text-left px-4 py-3 rounded-sm cursor-pointer transition ${
-                tab === t.key ? "bg-forest text-stonebg" : "hover:bg-forest/5"
+              className={`w-full text-left px-4 py-3 rounded-xl cursor-pointer transition ${
+                tab === t.key ? "bg-forest text-stonebg shadow-xs" : "text-forest/80 hover:bg-forest/5 hover:text-forest"
               }`}
             >
               {t.label}
             </button>
           ))}
+          <div className="my-1 border-t border-forest/10" />
           <button
             type="button"
             onClick={() => setLogoutConfirmOpen(true)}
-            className="w-full text-left px-4 py-3 rounded-sm text-red-700 hover:bg-red-50 cursor-pointer"
+            className="w-full text-left px-4 py-2.5 rounded-xl text-rose-700 hover:bg-rose-50 cursor-pointer transition"
           >
             Đăng xuất
           </button>
         </div>
       </aside>
 
-      <div className="lg:col-span-8 bg-white/85 rounded-md p-7 border border-forest/10 space-y-5">
+      <div className="lg:col-span-8 bg-white/90 rounded-2xl p-6 sm:p-8 border border-forest/10 shadow-2xs space-y-6">
         {!user.emailVerified && (
           <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
@@ -929,23 +952,68 @@ export function AccountClient() {
         )}
 
         {tab === "link" && (
-          <div className="space-y-5">
-            <h2 className="font-grotesk font-bold text-2xl">
-              Liên kết SĐT tích điểm
-            </h2>
-            {user.birthday && (
-              <div className="p-3.5 rounded-sm bg-stonebg border border-forest/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="text-forest/60">Ngày sinh (ưu đãi sinh nhật): </span>
-                  <strong className="font-mono text-forest">{user.birthday}</strong>
+          <div className="space-y-6">
+            <div className="pb-4 border-b border-forest/10">
+              <h2 className="font-grotesk font-bold text-2xl text-forest">
+                Hồ sơ &amp; Liên kết SĐT
+              </h2>
+              <p className="text-xs text-forest/60 mt-1">
+                Thông tin định danh thành viên, quyền lợi sinh nhật và đồng bộ điểm tích lũy tại quán.
+              </p>
+            </div>
+
+            {/* 2-Card Clean Info Summary */}
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div className="rounded-xl border border-forest/10 bg-stonebg/60 p-4 flex flex-col justify-between gap-2">
+                <div className="flex items-center justify-between text-[11px] text-forest/55 font-medium">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-terra" />
+                    Ngày sinh
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-forest/50 bg-white px-2 py-0.5 rounded-full border border-forest/10">
+                    <Lock className="w-2.5 h-2.5" />
+                    Đã khóa
+                  </span>
                 </div>
-                <span className="text-[11px] text-forest/55">
-                  Đã khóa · Muốn sửa vui lòng ra quầy Aurora
-                </span>
+                <div className="font-grotesk font-bold text-xl text-forest tabular-nums">
+                  {user.birthday
+                    ? (() => {
+                        const m = user.birthday.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                        return m ? `${m[3]}/${m[2]}/${m[1]}` : user.birthday;
+                      })()
+                    : "Chưa cập nhật"}
+                </div>
+                <div className="text-[11px] text-forest/55">
+                  Dùng nhận voucher sinh nhật hàng năm · Cần sửa vui lòng ra quầy Aurora.
+                </div>
               </div>
-            )}
+
+              <div className={`rounded-xl border p-4 flex flex-col justify-between gap-2 ${user.linkedPhone ? "border-emerald-200/90 bg-emerald-50/50" : "border-forest/10 bg-stonebg/60"}`}>
+                <div className="flex items-center justify-between text-[11px] text-forest/55 font-medium">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Phone className={`w-3.5 h-3.5 ${user.linkedPhone ? "text-emerald-700" : "text-terra"}`} />
+                    SĐT tích điểm
+                  </span>
+                  {user.linkedPhone && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                      <BadgeCheck className="w-3 h-3" />
+                      Đã xác thực
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono font-bold text-xl text-forest tracking-wide">
+                  {user.linkedPhone || "Chưa liên kết"}
+                </div>
+                <div className="text-[11px] text-forest/55">
+                  {user.linkedPhone
+                    ? "1 tài khoản ↔ 1 SĐT duy nhất (đồng bộ trực tiếp POS)."
+                    : "Liên kết SĐT để xem điểm & lịch sử hóa đơn tại quán."}
+                </div>
+              </div>
+            </div>
+
             {pendingLink ? (
-              <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="space-y-1">
                   <div className="text-sm font-semibold text-amber-900">
                     Chờ quầy duyệt: {pendingLink.phone}
@@ -957,42 +1025,38 @@ export function AccountClient() {
                 <button
                   type="button"
                   onClick={handleCancelLinkRequest}
-                  className="px-4 py-2 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition shrink-0"
+                  className="px-4 py-2 rounded-xl border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition shrink-0"
                 >
                   Hủy yêu cầu
                 </button>
               </div>
             ) : user.linkedPhone ? (
               <div className="space-y-4">
-                <div className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-semibold text-emerald-900">
-                      Đã liên kết: {user.linkedPhone}
-                    </div>
-                    <div className="text-xs text-emerald-700 mt-0.5">
-                      1 tài khoản ↔ 1 SĐT duy nhất (đồng bộ nguyên điểm &amp; lịch sử POS).
-                    </div>
-                  </div>
-                  <BadgeCheck className="w-5 h-5 text-emerald-700 shrink-0" />
-                </div>
-
                 {(user.phoneChangeCount || 0) >= 1 ? (
-                  <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-                    <strong>Đã dùng hết lượt tự đổi SĐT (1/1).</strong> Nếu cần đổi số điện thoại lần nữa, vui lòng tới cửa hàng Aurora để nhân viên hỗ trợ trực tiếp.
+                  <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 leading-relaxed flex items-start gap-2.5">
+                    <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                    <div>
+                      <strong>Đã sử dụng hết lượt tự đổi SĐT (1/1).</strong> Nếu cần đổi số điện thoại lần nữa, vui lòng tới quầy Aurora để nhân viên hỗ trợ trực tiếp.
+                    </div>
                   </div>
                 ) : !user.emailVerified ? (
-                  <div className="p-4 rounded-sm bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900">
                     Bạn cần <strong>xác minh email</strong> ở khung phía trên trước khi đổi số điện thoại liên kết.
                   </div>
                 ) : (
-                  <div className="p-4 rounded-sm bg-stonebg border border-forest/15 space-y-3 text-xs">
-                    <div>
-                      <div className="font-semibold text-forest">Đổi số điện thoại liên kết</div>
-                      <p className="text-forest/65 mt-0.5">
-                        Bạn còn <strong>1 lượt tự đổi duy nhất</strong> qua mã OTP gửi về <strong>{user.email}</strong> (không cần chờ duyệt).
-                      </p>
+                  <div className="rounded-xl border border-forest/12 bg-white p-5 space-y-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-sm text-forest">Đổi số điện thoại liên kết</div>
+                        <p className="text-forest/60 mt-0.5">
+                          Xác thực nhanh bằng OTP gửi về <strong>{user.email}</strong> (tự động cập nhật, không cần chờ duyệt).
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-stonebg border border-forest/10 text-[10.5px] font-semibold text-forest/75 shrink-0">
+                        Còn 1/1 lượt
+                      </span>
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2.5">
                       <input
                         type="tel"
                         value={linkPhone}
@@ -1001,19 +1065,19 @@ export function AccountClient() {
                           if (otpToken) setOtpToken(null);
                         }}
                         placeholder="Nhập SĐT mới muốn đổi sang..."
-                        className="flex-1 h-11 px-3.5 rounded-sm bg-white border border-forest/15 font-mono text-xs"
+                        className="flex-1 h-11 px-4 rounded-xl bg-stonebg/60 border border-forest/15 font-mono text-xs focus:outline-none focus:border-forest focus:bg-white transition"
                       />
                       <button
                         type="button"
                         disabled={otpBusy}
                         onClick={() => handleSendPhoneOtp("change")}
-                        className="h-11 px-5 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                        className="h-11 px-5 rounded-xl bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50 shrink-0"
                       >
                         {otpBusy && !otpToken ? "Đang gửi..." : otpToken ? "Gửi lại OTP" : "Gửi OTP đổi SĐT"}
                       </button>
                     </div>
                     {otpToken && (
-                      <div className="p-3.5 rounded-sm bg-emerald-50 border border-emerald-200 space-y-2.5">
+                      <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
                         <div className="text-emerald-900">
                           Nhập mã OTP 6 số gửi tới <strong>{user.email}</strong> để đổi SĐT ngay:
                         </div>
@@ -1025,13 +1089,13 @@ export function AccountClient() {
                             value={otpInput}
                             onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
                             placeholder="Nhập 6 số OTP..."
-                            className="flex-1 h-10 px-4 rounded-sm bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
+                            className="flex-1 h-10 px-4 rounded-xl bg-white border border-emerald-300 font-mono text-sm tracking-[0.3em] text-center"
                           />
                           <button
                             type="button"
                             disabled={otpBusy}
                             onClick={() => handleVerifyOtpAndSubmitLink("change")}
-                            className="h-10 px-5 rounded-sm bg-terra hover:bg-terradark text-white font-semibold cursor-pointer disabled:opacity-50"
+                            className="h-10 px-5 rounded-xl bg-terra hover:bg-terradark text-white font-semibold cursor-pointer disabled:opacity-50"
                           >
                             {otpBusy ? "Đang xác thực..." : "Xác nhận đổi SĐT"}
                           </button>
@@ -1039,7 +1103,7 @@ export function AccountClient() {
                       </div>
                     )}
                     {otpError && (
-                      <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-red-700">
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700">
                         {otpError}
                       </div>
                     )}
