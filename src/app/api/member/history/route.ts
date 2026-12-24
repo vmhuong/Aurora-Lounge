@@ -96,20 +96,32 @@ export async function GET(req: Request) {
       await db.collection("users").doc(decoded.uid).set({ linked_phone: linkedPhone }, { merge: true });
     }
 
-    // Read customer live summary (by doc ID or phone field) & auto-repair skeleton docs
+    // Read customer live summary (by doc ID or phone field) & auto-repair skeleton/prefix-only names
     let cData: Record<string, unknown> | null = null;
     const custDoc = await db.collection("customers").doc(linkedPhone).get();
     if (custDoc.exists) {
       cData = custDoc.data() || null;
-      if (cData && (!cData.phone || !cData.name || !cData.linked_email || !cData.linked_uid)) {
-        const repairName = String(cData.name || uData.displayName || decoded.name || decoded.email || "Khách hàng");
-        const repairEmail = String(cData.linked_email || uData.email || decoded.email || "").toLowerCase();
+      const emailStr = String(cData?.linked_email || uData.email || decoded.email || "").toLowerCase();
+      const emailPrefix = emailStr.includes("@") ? emailStr.split("@")[0] : "";
+      const rawAuthName = String(decoded.name || "").trim();
+      const rawUserDocName = String(uData.displayName || "").trim();
+      const bestName =
+        rawAuthName && rawAuthName.toLowerCase() !== emailPrefix
+          ? rawAuthName
+          : rawUserDocName && rawUserDocName.toLowerCase() !== emailPrefix
+          ? rawUserDocName
+          : rawAuthName || rawUserDocName || emailStr || "Khách hàng";
+      const currName = String(cData?.name || "").trim();
+      const nameIsPrefix = Boolean(currName && emailPrefix && currName.toLowerCase() === emailPrefix && bestName.toLowerCase() !== emailPrefix);
+
+      if (cData && (!cData.phone || !currName || nameIsPrefix || !cData.linked_email || !cData.linked_uid)) {
+        const repairName = nameIsPrefix || !currName ? bestName : currName;
         await custDoc.ref.set(
           {
             name: repairName,
             phone: linkedPhone,
             linked_uid: cData.linked_uid || decoded.uid,
-            linked_email: repairEmail,
+            linked_email: emailStr,
             birthday: cData.birthday || uData.birthday || "",
             points: typeof cData.points === "number" ? cData.points : Number(uData.points_balance || 0),
             total_spend: typeof cData.total_spend === "number" ? cData.total_spend : 0,

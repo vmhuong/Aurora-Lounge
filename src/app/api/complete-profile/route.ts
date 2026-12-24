@@ -78,12 +78,22 @@ export async function POST(req: Request) {
       const custRef = db.collection("customers").doc(linkedPhone);
       const cSnap = await custRef.get();
       const cData = cSnap.exists ? cSnap.data() || {} : {};
+      const emailStr = String(decoded.email || uData.email || "").toLowerCase();
+      const emailPrefix = emailStr.includes("@") ? emailStr.split("@")[0] : "";
+      const authName = String(decoded.name || "").trim();
+      const docName = String(uData.displayName || "").trim();
+      const bestName =
+        authName && authName.toLowerCase() !== emailPrefix
+          ? authName
+          : docName && docName.toLowerCase() !== emailPrefix
+          ? docName
+          : authName || docName || emailStr || "Khách hàng";
       await custRef.set(
         {
-          name: cData.name || String(uData.displayName || decoded.name || decoded.email || "Khách hàng"),
+          name: cData.name || bestName,
           phone: linkedPhone,
           linked_uid: decoded.uid,
-          linked_email: String(decoded.email || uData.email || "").toLowerCase(),
+          linked_email: emailStr,
           birthday,
           points: typeof cData.points === "number" ? cData.points : 0,
           total_spend: typeof cData.total_spend === "number" ? cData.total_spend : 0,

@@ -149,7 +149,15 @@ export async function POST(req: Request) {
     let points = typeof uData.points_balance === "number" ? uData.points_balance : 0;
     const custRef = db.collection("customers").doc(phone);
     const custSnap = await custRef.get();
-    const displayName = String(uData.displayName || decoded.name || email.split("@")[0] || "Khách hàng");
+    const emailPrefix = email.includes("@") ? email.split("@")[0] : "";
+    const authName = String(decoded.name || "").trim();
+    const docName = String(uData.displayName || "").trim();
+    const displayName =
+      authName && authName.toLowerCase() !== emailPrefix
+        ? authName
+        : docName && docName.toLowerCase() !== emailPrefix
+        ? docName
+        : authName || docName || emailPrefix || "Khách hàng";
     if (custSnap.exists) {
       const cData = custSnap.data() || {};
       if (typeof cData.points === "number") points = cData.points;
