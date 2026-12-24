@@ -40,6 +40,8 @@ export async function getBankConfig(): Promise<BankConfig> {
 }
 
 export function buildMerchMemo(orderCode: string): string {
+  const digits = String(orderCode || "").replace(/[^0-9]/g, "");
+  if (digits) return `MER ${digits}`;
   const clean = String(orderCode || "")
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "");
