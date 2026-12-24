@@ -71,14 +71,28 @@ export async function POST(req: Request) {
       { merge: true }
     );
 
-    // Đồng bộ sang customers/{linked_phone} nếu đã có SĐT liên kết
+    // Đồng bộ đầy đủ sang customers/{linked_phone} nếu đã có SĐT liên kết (không tạo doc rỗng chỉ có birthday)
     const linkedPhone =
       typeof uData.linked_phone === "string" ? normalizePhone(uData.linked_phone) : "";
     if (linkedPhone) {
-      await db
-        .collection("customers")
-        .doc(linkedPhone)
-        .set({ birthday }, { merge: true });
+      const custRef = db.collection("customers").doc(linkedPhone);
+      const cSnap = await custRef.get();
+      const cData = cSnap.exists ? cSnap.data() || {} : {};
+      await custRef.set(
+        {
+          name: cData.name || String(uData.displayName || decoded.name || decoded.email || "Khách hàng"),
+          phone: linkedPhone,
+          linked_uid: decoded.uid,
+          linked_email: String(decoded.email || uData.email || "").toLowerCase(),
+          birthday,
+          points: typeof cData.points === "number" ? cData.points : 0,
+          total_spend: typeof cData.total_spend === "number" ? cData.total_spend : 0,
+          tier: cData.tier || "member",
+          created_at: cData.created_at || FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     }
 
     await db.collection("audit_logs").add({

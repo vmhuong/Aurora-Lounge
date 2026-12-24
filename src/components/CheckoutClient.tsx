@@ -180,29 +180,34 @@ export function CheckoutClient() {
         qty: Math.max(1, Number(it.qty) || 1),
       }));
 
-      // Atomic single transaction: check & deduct aggregated stock AND create merch_orders together
+      // Atomic single server-side transaction: check & deduct stock + LOCK voucher + create merch_orders together
       try {
-        await createMerchOrderWithStock(cleanItems, {
-          uid: user.uid,
-          order_code: orderCode,
-          transfer_memo: transferMemo,
-          customer_name: name.trim(),
-          customer_phone: phone.trim(),
-          customer_email: email.trim() || user.email,
-          delivery_method: delivery,
-          shipping_address: delivery === "ship" ? address.trim() : "",
-          pickup_slot: delivery === "pickup" ? pickupSlot : "",
-          note: note.trim(),
-          items: cleanItems,
-          payment_method: "vietqr",
-          status: "pending_payment",
-          subtotal,
-          voucher_code: appliedVoucher ? appliedVoucher.code : "",
-          voucher_discount: voucherDiscount,
-          shipping_fee: shippingFee,
-          points_used: clampedPoints,
-          total,
+        const idToken = auth?.currentUser ? await auth.currentUser.getIdToken(true) : "";
+        const res = await fetch("/api/merch/create-order", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            order_code: orderCode,
+            transfer_memo: transferMemo,
+            customer_name: name.trim(),
+            customer_phone: phone.trim(),
+            customer_email: email.trim() || user.email,
+            delivery_method: delivery,
+            shipping_address: delivery === "ship" ? address.trim() : "",
+            pickup_slot: delivery === "pickup" ? pickupSlot : "",
+            note: note.trim(),
+            items: cleanItems,
+            voucher_code: appliedVoucher ? appliedVoucher.code : "",
+            points_used: clampedPoints,
+          }),
         });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data?.error || "Không thể tạo đơn hàng. Vui lòng thử lại.");
+        }
       } catch (stockErr: unknown) {
         setStockError(
           stockErr instanceof Error

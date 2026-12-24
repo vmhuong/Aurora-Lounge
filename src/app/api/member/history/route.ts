@@ -96,11 +96,30 @@ export async function GET(req: Request) {
       await db.collection("users").doc(decoded.uid).set({ linked_phone: linkedPhone }, { merge: true });
     }
 
-    // Read customer live summary (by doc ID or phone field)
+    // Read customer live summary (by doc ID or phone field) & auto-repair skeleton docs
     let cData: Record<string, unknown> | null = null;
     const custDoc = await db.collection("customers").doc(linkedPhone).get();
     if (custDoc.exists) {
       cData = custDoc.data() || null;
+      if (cData && (!cData.phone || !cData.name || !cData.linked_email || !cData.linked_uid)) {
+        const repairName = String(cData.name || uData.displayName || decoded.name || decoded.email || "Khách hàng");
+        const repairEmail = String(cData.linked_email || uData.email || decoded.email || "").toLowerCase();
+        await custDoc.ref.set(
+          {
+            name: repairName,
+            phone: linkedPhone,
+            linked_uid: cData.linked_uid || decoded.uid,
+            linked_email: repairEmail,
+            birthday: cData.birthday || uData.birthday || "",
+            points: typeof cData.points === "number" ? cData.points : Number(uData.points_balance || 0),
+            total_spend: typeof cData.total_spend === "number" ? cData.total_spend : 0,
+            tier: cData.tier || "member",
+            created_at: cData.created_at || uData.created_at || new Date(),
+            updated_at: new Date(),
+          },
+          { merge: true }
+        );
+      }
     } else {
       const qCust = await db.collection("customers").where("phone", "==", linkedPhone).limit(1).get();
       if (!qCust.empty) cData = qCust.docs[0].data() || null;

@@ -145,17 +145,43 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. Đồng bộ điểm hiện có từ POS customers (nếu SĐT đã tích điểm tại quán)
+    // 4. Đồng bộ đầy đủ hồ sơ customers/{phone} (tạo mới nếu khách chưa từng mua tại quầy)
     let points = typeof uData.points_balance === "number" ? uData.points_balance : 0;
-    const custSnap = await db.collection("customers").doc(phone).get();
+    const custRef = db.collection("customers").doc(phone);
+    const custSnap = await custRef.get();
+    const displayName = String(uData.displayName || decoded.name || email.split("@")[0] || "Khách hàng");
     if (custSnap.exists) {
       const cData = custSnap.data() || {};
       if (typeof cData.points === "number") points = cData.points;
       else if (typeof cData.points_balance === "number") points = cData.points_balance;
-      // Đồng bộ ngày sinh sang customers nếu user đã nhập birthday
+      const custPatch: Record<string, unknown> = {
+        phone,
+        linked_uid: decoded.uid,
+        linked_email: email,
+        updated_at: FieldValue.serverTimestamp(),
+      };
+      if (!cData.name) custPatch.name = displayName;
+      if (!cData.created_at) custPatch.created_at = FieldValue.serverTimestamp();
       if (typeof uData.birthday === "string" && uData.birthday && !cData.birthday) {
-        await custSnap.ref.set({ birthday: uData.birthday }, { merge: true });
+        custPatch.birthday = uData.birthday;
       }
+      await custRef.set(custPatch, { merge: true });
+    } else {
+      await custRef.set(
+        {
+          name: displayName,
+          phone,
+          linked_uid: decoded.uid,
+          linked_email: email,
+          birthday: typeof uData.birthday === "string" ? uData.birthday : "",
+          points: 0,
+          total_spend: 0,
+          tier: "member",
+          created_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     }
 
     // 5. Tự động liên kết / đổi SĐT ngay lập tức (không cần Admin duyệt)
