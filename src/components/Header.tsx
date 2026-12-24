@@ -7,10 +7,10 @@ import { Menu, ShoppingBag, X } from "lucide-react";
 import { useApp } from "./AppProvider";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Không gian" },
+  { href: "/", label: "Trang chủ" },
   { href: "/dat-ban", label: "Đặt bàn" },
-  { href: "/mer", label: "Mer" },
-  { href: "/journal", label: "Journal" },
+  { href: "/mer", label: "Merchandise" },
+  { href: "/journal", label: "Sự kiện" },
 ];
 
 export function Header() {
