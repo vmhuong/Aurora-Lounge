@@ -1537,15 +1537,15 @@ export function AccountClient() {
                       }`}
                     >
                       {/* Top Accent Strip */}
-                      <div className={`h-1 w-full ${active ? "bg-gradient-to-r from-forest via-ochre to-terra" : "bg-forest/15"}`} />
+                      <div className={`h-[3px] w-full ${active ? "bg-gradient-to-r from-forest via-ochre to-terra" : "bg-forest/15"}`} />
 
-                      <div className="p-5 pb-4 space-y-3">
+                      <div className="px-4 pt-3.5 pb-2.5 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-terra truncate">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-terra truncate">
                             {displayTitle}
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1.5 text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
+                            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
                               active
                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                 : "bg-stonebg text-forest/55 border-forest/10"
@@ -1556,45 +1556,44 @@ export function AccountClient() {
                           </span>
                         </div>
 
-                        <div>
-                          <div className="font-grotesk font-bold text-2xl sm:text-[26px] tracking-tight text-forest leading-none">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div className="font-grotesk font-bold text-xl tracking-tight text-forest leading-none">
                             {discountLabel}
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-forest/65 mt-2">
-                            <span>{scopeLabel}</span>
-                            <span className="text-forest/25">•</span>
-                            <span>{v.min_bill > 0 ? `Đơn từ ${formatVND(v.min_bill)}` : "Không tối thiểu"}</span>
-                          </div>
-                          <div className="text-[11px] text-forest/50 mt-1">
+                          <div className="text-[10.5px] text-forest/50 whitespace-nowrap">
                             HSD: <strong className="font-mono font-semibold text-forest/75">{expLabel}</strong>
                           </div>
                         </div>
+
+                        <div className="text-[11px] text-forest/60 truncate">
+                          {scopeLabel} · {v.min_bill > 0 ? `Đơn từ ${formatVND(v.min_bill)}` : "Không tối thiểu"}
+                        </div>
                       </div>
 
-                      {/* Dashed ticket perforation with subtle side notches */}
+                      {/* Slim dashed ticket perforation */}
                       <div className="relative flex items-center">
-                        <div className="w-3 h-6 rounded-r-full bg-[#f6f1ea] border-y border-r border-forest/12 -ml-px" />
+                        <div className="w-2.5 h-4 rounded-r-full bg-[#f6f1ea] border-y border-r border-forest/12 -ml-px" />
                         <div className="flex-1 border-t border-dashed border-forest/15 mx-1" />
-                        <div className="w-3 h-6 rounded-l-full bg-[#f6f1ea] border-y border-l border-forest/12 -mr-px" />
+                        <div className="w-2.5 h-4 rounded-l-full bg-[#f6f1ea] border-y border-l border-forest/12 -mr-px" />
                       </div>
 
-                      {/* Integrated code bar */}
-                      <div className="px-5 py-3.5">
-                        <div className="h-10 rounded-xl bg-stonebg/80 border border-forest/10 pl-3.5 pr-1.5 flex items-center justify-between gap-2">
+                      {/* Compact code bar */}
+                      <div className="px-4 py-2.5">
+                        <div className="h-8 rounded-lg bg-stonebg/80 border border-forest/10 pl-3 pr-1 flex items-center justify-between gap-2">
                           <span
-                            className={`font-mono font-bold text-[13px] select-all truncate ${
-                              isRevealed ? "tracking-[0.12em] text-forest" : "tracking-[0.26em] text-forest/50"
+                            className={`font-mono font-bold text-xs select-all truncate ${
+                              isRevealed ? "tracking-[0.1em] text-forest" : "tracking-[0.24em] text-forest/50"
                             }`}
                           >
                             {isRevealed ? v.code : maskedCode}
                           </span>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
                               onClick={toggleReveal}
                               title={isRevealed ? "Ẩn mã" : "Hiện mã"}
                               aria-label={isRevealed ? "Ẩn mã" : "Hiện mã"}
-                              className="w-7 h-7 rounded-lg hover:bg-white text-forest/65 hover:text-forest inline-flex items-center justify-center cursor-pointer transition"
+                              className="w-6 h-6 rounded-md hover:bg-white text-forest/65 hover:text-forest inline-flex items-center justify-center cursor-pointer transition"
                             >
                               {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                             </button>
@@ -1607,9 +1606,9 @@ export function AccountClient() {
                                 }}
                                 title="Sao chép mã"
                                 aria-label="Sao chép mã"
-                                className="w-7 h-7 rounded-lg bg-forest hover:bg-terra text-stonebg inline-flex items-center justify-center cursor-pointer transition"
+                                className="w-6 h-6 rounded-md bg-forest hover:bg-terra text-stonebg inline-flex items-center justify-center cursor-pointer transition"
                               >
-                                <Copy className="w-3.5 h-3.5" />
+                                <Copy className="w-3 h-3" />
                               </button>
                             )}
                           </div>
