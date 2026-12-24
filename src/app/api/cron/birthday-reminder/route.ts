@@ -21,33 +21,21 @@ function toMillis(val: unknown): number {
 async function sendEmail(to: string, subject: string, html: string) {
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, "");
-  const resendKey = process.env.RESEND_API_KEY?.trim();
 
-  if (smtpUser && smtpPass) {
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: smtpUser, pass: smtpPass },
-    });
-    await transporter.sendMail({
-      from: `"Aurora Coffee & Lounge" <${smtpUser}>`,
-      to,
-      subject,
-      html,
-    });
-    return;
+  if (!smtpUser || !smtpPass) {
+    throw new Error("Thiếu cấu hình SMTP_USER / SMTP_PASS.");
   }
-  if (resendKey) {
-    const fromEmail =
-      process.env.OTP_FROM_EMAIL || "Aurora Coffee & Lounge <onboarding@resend.dev>";
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: fromEmail, to: [to], subject, html }),
-    });
-    if (!res.ok) throw new Error(`Resend HTTP ${res.status}`);
-    return;
-  }
-  throw new Error("Thiếu cấu hình SMTP_USER / SMTP_PASS hoặc RESEND_API_KEY.");
+
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: { user: smtpUser, pass: smtpPass },
+  });
+  await transporter.sendMail({
+    from: `"Aurora Coffee & Lounge" <${smtpUser}>`,
+    to,
+    subject,
+    html,
+  });
 }
 
 export async function GET(req: Request) {

@@ -11,7 +11,6 @@ export const dynamic = "force-dynamic";
 const OTP_SECRET =
   process.env.OTP_SECRET ||
   process.env.SMTP_PASS ||
-  process.env.RESEND_API_KEY ||
   process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
   "aurora-otp-fallback-secret";
 

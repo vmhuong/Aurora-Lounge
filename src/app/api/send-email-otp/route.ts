@@ -11,7 +11,6 @@ export const dynamic = "force-dynamic";
 const OTP_SECRET =
   process.env.OTP_SECRET ||
   process.env.SMTP_PASS ||
-  process.env.RESEND_API_KEY ||
   process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
   "aurora-otp-fallback-secret";
 
@@ -134,13 +133,12 @@ export async function POST(req: Request) {
 
     const smtpUser = process.env.SMTP_USER?.trim();
     const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, "");
-    const resendKey = process.env.RESEND_API_KEY?.trim();
 
-    if (!smtpUser && !resendKey) {
+    if (!smtpUser || !smtpPass) {
       return NextResponse.json(
         {
           configured: false,
-          error: "Chưa cấu hình SMTP_USER / SMTP_PASS hoặc RESEND_API_KEY trên Vercel.",
+          error: "Chưa cấu hình SMTP_USER / SMTP_PASS trên Vercel.",
         },
         { status: 503 }
       );
@@ -171,45 +169,18 @@ export async function POST(req: Request) {
       : `Mã OTP xác thực liên kết SĐT: ${otp}`;
     const html = buildOtpHtml(phone, otp, isChange);
 
-    // Priority 1: Gmail SMTP (gửi được tới TẤT CẢ mọi email khách hàng, 0đ không cần mua domain)
-    if (smtpUser && smtpPass) {
-      const transporter = nodemailer.createTransport({
-        service: "gmail",
-        auth: { user: smtpUser, pass: smtpPass },
-      });
-      await transporter.sendMail({
-        from: `"Aurora Coffee & Lounge" <${smtpUser}>`,
-        to: email,
-        subject,
-        html,
-      });
-      return NextResponse.json({ ok: true, token, expiresAt, channel: "smtp" });
-    }
-
-    // Priority 2: Fallback Resend API
-    if (resendKey) {
-      const fromEmail =
-        process.env.OTP_FROM_EMAIL || "Aurora Coffee & Lounge <onboarding@resend.dev>";
-      const resendRes = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ from: fromEmail, to: [email], subject, html }),
-      });
-      if (!resendRes.ok) {
-        const errText = await resendRes.text();
-        console.error("Resend API error:", errText);
-        return NextResponse.json(
-          { error: "Không thể gửi email OTP qua Resend. Vui lòng kiểm tra cấu hình SMTP Gmail." },
-          { status: 502 }
-        );
-      }
-      return NextResponse.json({ ok: true, token, expiresAt, channel: "resend" });
-    }
-
-    return NextResponse.json({ error: "Thiếu mật khẩu SMTP_PASS." }, { status: 503 });
+    // Gửi qua Gmail SMTP (gửi được tới TẤT CẢ mọi email khách hàng, 0đ không cần mua domain)
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: smtpUser, pass: smtpPass },
+    });
+    await transporter.sendMail({
+      from: `"Aurora Coffee & Lounge" <${smtpUser}>`,
+      to: email,
+      subject,
+      html,
+    });
+    return NextResponse.json({ ok: true, token, expiresAt, channel: "smtp" });
   } catch (err) {
     console.error("send-email-otp error:", err);
     return NextResponse.json(
