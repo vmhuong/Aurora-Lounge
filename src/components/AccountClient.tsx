@@ -294,159 +294,34 @@ export function AccountClient() {
     showToast("Đã hủy lịch đặt bàn.");
   };
 
-  // Load dine-in orders & loyalty history linked to POS phone (matches admin.html)
+  // Load full dine-in orders & loyalty history via Admin SDK API (prevents strict Firestore rules from hiding loyalty_transactions)
   useEffect(() => {
-    if (!db || !user?.linkedPhone) {
+    if (!user?.uid) {
       setDineOrders([]);
       return;
     }
-    const DINE_STATUS_VI: Record<string, string> = {
-      settled: "Đã thanh toán",
-      completed: "Đã thanh toán",
-      paid: "Đã thanh toán",
-      serving: "Đang phục vụ",
-      open: "Đang phục vụ",
-      pending: "Đang xử lý",
-    };
-    const formatDateVi = (ts: unknown) => {
-      if (ts && typeof (ts as { toDate?: () => Date }).toDate === "function") {
-        return (ts as { toDate: () => Date }).toDate().toLocaleString("vi-VN", {
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
+    let cancelled = false;
+    (async () => {
+      try {
+        const fbUser = auth?.currentUser;
+        if (!fbUser) return;
+        const idToken = await fbUser.getIdToken();
+        const res = await fetch("/api/member/history", {
+          headers: { Authorization: `Bearer ${idToken}` },
         });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data?.history)) {
+          setDineOrders(data.history as DineOrderRow[]);
+        }
+      } catch {
+        // ignore offline
       }
-      return "";
+    })();
+    return () => {
+      cancelled = true;
     };
-    const getMillis = (ts: unknown) => {
-      if (ts && typeof (ts as { toMillis?: () => number }).toMillis === "function") {
-        return (ts as { toMillis: () => number }).toMillis();
-      }
-      return 0;
-    };
-
-    const qLoyalty = query(
-      collection(db, "loyalty_transactions"),
-      where("customer_phone", "==", user.linkedPhone)
-    );
-    const qOrders = query(
-      collection(db, "orders"),
-      where("customer_phone", "==", user.linkedPhone)
-    );
-
-    Promise.all([
-      getDocs(qLoyalty).catch(() => null),
-      getDocs(qOrders).catch(() => null),
-    ]).then(([loyaltySnap, ordersSnap]) => {
-      const seenOrderIds = new Set<string>();
-      const combined: { tsMs: number; row: DineOrderRow }[] = [];
-
-      // 1. Primary source: loyalty_transactions (exact match with admin.html!)
-      if (loyaltySnap) {
-        loyaltySnap.docs.forEach((docSnap) => {
-          const tx = docSnap.data();
-          const rawOrderId = String(tx.order_id || "").trim();
-          const isManual =
-            rawOrderId === "MANUAL_ADJUST" ||
-            rawOrderId === "MANUAL_INIT" ||
-            String(tx.table_name || "").toUpperCase() === "ADMIN";
-          if (rawOrderId && !isManual) seenOrderIds.add(rawOrderId);
-
-          const cleanTable = String(tx.table_name || "")
-            .replace(/^bàn\s+/i, "")
-            .replace(/^BÀN\s+/i, "")
-            .trim();
-          const billTotal = Number(tx.bill_total ?? tx.net_paid ?? 0);
-          const ptsEarned = Number(tx.points_earned ?? 0);
-          const ptsUsed = Number(tx.points_used ?? 0);
-          const noteText = String(tx.note || "").trim();
-
-          combined.push({
-            tsMs: getMillis(tx.created_at),
-            row: {
-              id: `tx_${docSnap.id}`,
-              orderId: !isManual && rawOrderId ? rawOrderId : undefined,
-              table_id: isManual ? "" : cleanTable,
-              total: billTotal,
-              points_earned: ptsEarned > 0 ? ptsEarned : undefined,
-              points_used: ptsUsed > 0 ? ptsUsed : undefined,
-              dateLabel: formatDateVi(tx.created_at),
-              itemsSummary: isManual
-                ? noteText || "Điều chỉnh điểm từ cửa hàng"
-                : "Đã thanh toán",
-              isManualAdjust: isManual,
-            },
-          });
-        });
-      }
-
-      // 2. Supplement with any real POS orders not yet recorded in loyalty_transactions
-      if (ordersSnap) {
-        ordersSnap.docs.forEach((docSnap) => {
-          if (seenOrderIds.has(docSnap.id)) return;
-          const d = docSnap.data();
-          const total = Number(d.final_total ?? d.total ?? d.total_amount ?? 0);
-          const rawStatus = String(d.status || "").toLowerCase();
-          const rawNote = String(d.note || "").trim();
-          const isTransferred =
-            rawNote.toLowerCase().includes("chuyển hết món") ||
-            rawStatus === "transferred" ||
-            rawStatus === "merged" ||
-            rawStatus === "cancelled";
-          if (isTransferred) return;
-
-          const statusLabel = DINE_STATUS_VI[rawStatus] || "Đã thanh toán";
-          const cleanTable = String(d.table_id || "").replace(/^bàn\s+/i, "").trim();
-          const showNote =
-            rawNote &&
-            rawNote.toLowerCase() !== rawStatus &&
-            !rawNote.toLowerCase().includes("chuyển");
-          const rawPayMethod = String(d.payment_method || "").toLowerCase();
-          const payMethodLabel =
-            rawPayMethod === "cash" || rawPayMethod === "tien_mat"
-              ? "Tiền mặt"
-              : rawPayMethod === "transfer" ||
-                rawPayMethod === "bank" ||
-                rawPayMethod === "vietqr" ||
-                rawPayMethod === "sepay"
-              ? "Chuyển khoản"
-              : rawPayMethod || "";
-          const inlineItems: DineOrderItem[] = Array.isArray(d.items)
-            ? d.items.map((it: Record<string, unknown>, idx: number) => ({
-                id: String(it.id || idx),
-                name: String(it.name || it.dish_name || it.title || "Món"),
-                qty: Number(it.qty ?? it.quantity ?? 1) || 1,
-                price: Number(it.price ?? it.unit_price ?? 0) || 0,
-                note: it.note ? String(it.note) : undefined,
-              }))
-            : [];
-
-          combined.push({
-            tsMs: getMillis(d.created_at),
-            row: {
-              id: `ord_${docSnap.id}`,
-              orderId: docSnap.id,
-              table_id: cleanTable,
-              total,
-              subtotal: Number(d.subtotal ?? d.sub_total ?? 0) || undefined,
-              discount: Number(d.discount ?? d.discount_amount ?? 0) || undefined,
-              points_used: Number(d.points_used ?? 0) || undefined,
-              voucher_code: d.voucher_code ? String(d.voucher_code) : undefined,
-              payment_method: payMethodLabel || undefined,
-              dateLabel: formatDateVi(d.created_at),
-              itemsSummary: showNote ? `${statusLabel} · ${rawNote}` : statusLabel,
-              inlineItems: inlineItems.length > 0 ? inlineItems : undefined,
-            },
-          });
-        });
-      }
-
-      combined.sort((a, b) => b.tsMs - a.tsMs);
-      setDineOrders(combined.map((x) => x.row));
-    });
-  }, [user?.linkedPhone]);
+  }, [user?.uid, user?.linkedPhone]);
 
   const toggleDineOrderDetail = async (order: DineOrderRow) => {
     const targetOrderId = order.orderId;

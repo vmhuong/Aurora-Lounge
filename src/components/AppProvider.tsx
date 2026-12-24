@@ -332,28 +332,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             // ignore
           }
         }
-        // Refresh live points & total_spend from POS customers if linked (by doc ID or phone field)
-        if (linkedPhone) {
-          try {
-            let cData: Record<string, unknown> | null = null;
-            const custSnap = await getDoc(doc(db, "customers", linkedPhone));
-            if (custSnap.exists()) {
-              cData = custSnap.data();
-            } else {
-              const qCust = await getDocs(
-                query(collection(db, "customers"), where("phone", "==", linkedPhone))
-              );
-              if (!qCust.empty) cData = qCust.docs[0].data();
-            }
-            if (cData) {
-              if (typeof cData.points === "number") points = cData.points;
-              else if (typeof cData.points_balance === "number") points = cData.points_balance;
-              if (typeof cData.total_spend === "number") totalSpend = cData.total_spend;
-              else if (typeof cData.totalSpend === "number") totalSpend = cData.totalSpend;
-            }
-          } catch {
-            // ignore customer read error
+        // Refresh live points, linkedPhone & total_spend via Admin SDK API (works seamlessly with strict Firestore rules)
+        try {
+          const idToken = await fbUser.getIdToken();
+          const hRes = await fetch("/api/member/history", {
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (hRes.ok) {
+            const hData = await hRes.json();
+            if (hData.linkedPhone) linkedPhone = hData.linkedPhone;
+            if (typeof hData.points === "number") points = hData.points;
+            if (typeof hData.totalSpend === "number") totalSpend = hData.totalSpend;
           }
+        } catch {
+          // ignore offline fallback
         }
       } catch {
         // ignore rules/offline error
