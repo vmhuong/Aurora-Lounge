@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BadgeCheck,
   Calendar,
@@ -36,7 +36,6 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { formatAuthError, formatVND } from "@/lib/format";
-import { refundOrderStock } from "@/lib/stock";
 import { useApp } from "./AppProvider";
 
 interface MerchOrderRow {
@@ -183,7 +182,9 @@ export function AccountClient() {
   const [reviewText, setReviewText] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Realtime subscribe to user's merch_orders + lazy auto-cancel expired >30m
+  const autoCancellingRef = useRef<Set<string>>(new Set());
+
+  // Realtime subscribe to user's merch_orders + server-side auto-cancel expired >30m
   useEffect(() => {
     if (!db || !user) return;
     const q = query(collection(db, "merch_orders"), where("uid", "==", user.uid));
@@ -196,17 +197,34 @@ export function AccountClient() {
           d.created_at && typeof d.created_at.toMillis === "function"
             ? d.created_at.toMillis()
             : now;
-        let status = String(d.status || "pending_payment");
+        const status = String(d.status || "pending_payment");
 
-        // Lazy auto-cancel pending_payment older than 30 minutes + refund reserved stock
-        if (status === "pending_payment" && now - ts > 30 * 60 * 1000 && db) {
-          status = "cancelled";
-          refundOrderStock(docSnap.id).catch(() => {});
-          updateDoc(doc(db, "merch_orders", docSnap.id), {
-            status: "cancelled",
-            cancel_reason: "Tự động hủy quá 30 phút chưa thanh toán",
-            updated_at: serverTimestamp(),
-          }).catch(() => {});
+        // Trigger atomic server-side cancel (refunds stock + voucher + points)
+        if (
+          status === "pending_payment" &&
+          now - ts > 30 * 60 * 1000 &&
+          !autoCancellingRef.current.has(docSnap.id)
+        ) {
+          autoCancellingRef.current.add(docSnap.id);
+          auth?.currentUser
+            ?.getIdToken()
+            .then((idToken) =>
+              fetch("/api/merch/cancel-order", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({
+                  orderId: docSnap.id,
+                  reason: "Tự động hủy quá 30 phút chưa thanh toán",
+                }),
+              })
+            )
+            .catch(() => {})
+            .finally(() => {
+              autoCancellingRef.current.delete(docSnap.id);
+            });
         }
 
         rows.push({

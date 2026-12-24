@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -14,16 +14,12 @@ import {
 } from "lucide-react";
 import {
   collection,
-  doc,
   onSnapshot,
   query,
-  serverTimestamp,
-  updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { formatVND } from "@/lib/format";
-import { refundOrderStock } from "@/lib/stock";
 import {
   buildMerchMemo,
   DEFAULT_BANK_CONFIG,
@@ -86,6 +82,8 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
     return () => clearInterval(t);
   }, []);
 
+  const autoCancellingRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (authLoading) return;
     if (!db || !orderCode || !user?.uid) {
@@ -111,14 +109,32 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
             data.created_at && typeof data.created_at.toMillis === "function"
               ? data.created_at.toMillis()
               : Date.now();
-          // Lazy auto-cancel after 30 minutes + atomic stock refund
-          if (data.status === "pending_payment" && Date.now() - ts > 30 * 60 * 1000 && db) {
-            refundOrderStock(d.id).catch(() => {});
-            updateDoc(doc(db, "merch_orders", d.id), {
-              status: "cancelled",
-              cancel_reason: "Tự động hủy quá 30 phút chưa thanh toán",
-              updated_at: serverTimestamp(),
-            }).catch(() => {});
+          // Atomic server-side auto-cancel after 30 minutes (refunds stock + voucher + points)
+          if (
+            data.status === "pending_payment" &&
+            Date.now() - ts > 30 * 60 * 1000 &&
+            !autoCancellingRef.current.has(d.id)
+          ) {
+            autoCancellingRef.current.add(d.id);
+            auth?.currentUser
+              ?.getIdToken()
+              .then((idToken) =>
+                fetch("/api/merch/cancel-order", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${idToken}`,
+                  },
+                  body: JSON.stringify({
+                    orderId: d.id,
+                    reason: "Tự động hủy quá 30 phút chưa thanh toán",
+                  }),
+                })
+              )
+              .catch(() => {})
+              .finally(() => {
+                autoCancellingRef.current.delete(d.id);
+              });
           }
           setOrder({ id: d.id, ...(data as Omit<OrderDoc, "id" | "createdAtMs">), createdAtMs: ts });
         }
@@ -184,23 +200,41 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
   };
 
   const handleConfirmCancel = async () => {
-    if (!db) return;
-    const isPaidRequest = order.status === "paid";
-    const nextStatus = isPaidRequest ? "cancel_requested" : "cancelled";
-    await updateDoc(doc(db, "merch_orders", order.id), {
-      status: nextStatus,
-      cancel_reason: cancelReason,
-      updated_at: serverTimestamp(),
-    });
-    if (nextStatus === "cancelled") {
-      await refundOrderStock(order.id);
+    const fbUser = auth?.currentUser;
+    if (!fbUser) {
+      showToast("Vui lòng đăng nhập lại để hủy đơn.");
+      return;
     }
-    setCancelModal(false);
-    showToast(
-      isPaidRequest
-        ? `Đã gửi yêu cầu hủy đơn #${order.order_code}!`
-        : `Đã hủy đơn #${order.order_code}!`
-    );
+    try {
+      const idToken = await fbUser.getIdToken();
+      const res = await fetch("/api/merch/cancel-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orderId: order.id,
+          reason: cancelReason,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data?.error || "Không thể hủy đơn lúc này.");
+        return;
+      }
+      setCancelModal(false);
+      if (data.status === "cancel_requested") {
+        showToast(`Đã gửi yêu cầu hủy đơn #${order.order_code}!`);
+      } else {
+        const extra: string[] = [];
+        if (data.refundedVoucher) extra.push(`hoàn mã ${data.refundedVoucher}`);
+        if (Number(data.refundedPoints) > 0) extra.push(`hoàn ${Number(data.refundedPoints).toLocaleString("vi-VN")} điểm`);
+        showToast(`Đã hủy đơn #${order.order_code}${extra.length ? ` (${extra.join(", ")})` : ""}!`);
+      }
+    } catch {
+      showToast("Lỗi kết nối khi hủy đơn hàng.");
+    }
   };
 
   return (

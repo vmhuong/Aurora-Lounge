@@ -167,9 +167,6 @@ export function CheckoutClient() {
 
     setSubmitting(true);
     try {
-      const orderCode = `MER-${Math.floor(1000 + Math.random() * 9000)}`;
-      const transferMemo = buildMerchMemo(orderCode);
-
       const cleanItems = cart.map((it) => ({
         id: String(it.id || ""),
         slug: String(it.slug || ""),
@@ -180,9 +177,12 @@ export function CheckoutClient() {
         qty: Math.max(1, Number(it.qty) || 1),
       }));
 
-      // Atomic single server-side transaction: check & deduct stock + LOCK voucher + create merch_orders together
+      // Atomic single server-side transaction: generate unique order_code + recompute price + deduct stock & points + lock voucher
+      let orderId = "";
+      let orderCode = "";
+      let idToken = "";
       try {
-        const idToken = auth?.currentUser ? await auth.currentUser.getIdToken(true) : "";
+        idToken = auth?.currentUser ? await auth.currentUser.getIdToken(true) : "";
         const res = await fetch("/api/merch/create-order", {
           method: "POST",
           headers: {
@@ -190,8 +190,6 @@ export function CheckoutClient() {
             Authorization: `Bearer ${idToken}`,
           },
           body: JSON.stringify({
-            order_code: orderCode,
-            transfer_memo: transferMemo,
             customer_name: name.trim(),
             customer_phone: phone.trim(),
             customer_email: email.trim() || user.email,
@@ -208,6 +206,8 @@ export function CheckoutClient() {
         if (!res.ok) {
           throw new Error(data?.error || "Không thể tạo đơn hàng. Vui lòng thử lại.");
         }
+        orderId = String(data?.id || "");
+        orderCode = String(data?.orderCode || "");
       } catch (stockErr: unknown) {
         setStockError(
           stockErr instanceof Error
@@ -227,20 +227,17 @@ export function CheckoutClient() {
         }).catch(() => {});
       }
 
-      // 4. Fire-and-forget order confirmation email via Gmail SMTP API
-      fetch("/api/send-order-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim() || user.email,
-          name: name.trim(),
-          orderCode,
-          transferMemo,
-          deliveryMethod: delivery,
-          items: cleanItems,
-          total,
-        }),
-      }).catch(() => {});
+      // 4. Fire-and-forget authenticated order confirmation email via Gmail SMTP API
+      if (idToken && (orderId || orderCode)) {
+        fetch("/api/send-order-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ orderId, orderCode }),
+        }).catch(() => {});
+      }
 
       clearSelectedFromCart();
       showToast(`Đã tạo đơn hàng #${orderCode}!`);

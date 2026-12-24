@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib/format";
+import { generateUniqueOrderCode } from "@/lib/merch-loyalty";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -139,8 +140,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Giỏ hàng trống." }, { status: 400 });
     }
 
-    const orderCode = String(body?.order_code || "").trim();
-    const transferMemo = String(body?.transfer_memo || "").trim();
     const customerName = String(body?.customer_name || "").trim().slice(0, 120);
     const customerPhone = normalizePhone(body?.customer_phone);
     const customerEmail = String(body?.customer_email || decoded.email || "").trim().toLowerCase();
@@ -151,9 +150,12 @@ export async function POST(req: Request) {
     const requestedVoucherCode = String(body?.voucher_code || "").trim().toUpperCase().replace(/[-\s]+/g, "");
     const rawPointsUsed = Math.max(0, Math.floor(Number(body?.points_used) || 0));
 
-    if (!orderCode || !customerName || customerPhone.length < 9) {
+    if (!customerName || customerPhone.length < 9) {
       return NextResponse.json({ error: "Thông tin đặt hàng không hợp lệ." }, { status: 400 });
     }
+
+    // Generate collision-free order code & VietQR transfer memo on the server
+    const { orderCode, transferMemo } = await generateUniqueOrderCode(db);
 
     // Group items by product ID for single read/write per product
     const grouped = new Map<string, Array<{ variant: string; qty: number; name: string }>>();
@@ -492,6 +494,7 @@ export async function POST(req: Request) {
       ok: true,
       id: orderRef.id,
       orderCode,
+      transferMemo,
       subtotal: finalSubtotal,
       voucherDiscount: finalVoucherDiscount,
       pointsUsed: finalPointsUsed,
