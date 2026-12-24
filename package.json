@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/business-logic.test.mjs tests/merch-security.test.mjs",
+    "test:e2e": "node --test tests/e2e-smoke.mjs"
   },
   "dependencies": {
     "@types/nodemailer": "^8.0.2",

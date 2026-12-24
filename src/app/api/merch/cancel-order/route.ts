@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { getRateLimiter } from "@/lib/redis";
 import { normalizePhone } from "@/lib/format";
 
 export const runtime = "nodejs";
@@ -51,6 +52,18 @@ export async function POST(req: Request) {
     }
 
     const isStaff = decoded.staff === true || decoded.manager === true || decoded.admin === true;
+    if (!isStaff) {
+      const rl = getRateLimiter("merch-cancel-order", 10, "10 m");
+      if (rl) {
+        const { success } = await rl.limit(decoded.uid);
+        if (!success) {
+          return NextResponse.json(
+            { error: "Bạn thao tác hủy đơn quá nhanh. Vui lòng thử lại sau ít phút." },
+            { status: 429, headers }
+          );
+        }
+      }
+    }
     const body = await req.json();
     const orderId = String(body?.orderId || "").trim();
     const customReason = String(body?.reason || "").trim().slice(0, 200);

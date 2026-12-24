@@ -1,7 +1,18 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { claimIdempotencyKey } from "@/lib/redis";
 import { confirmMerchOrderPaidTransaction } from "@/lib/merch-loyalty";
+
+function verifyWebhookApiKey(authHeader: string, expectedKey: string): boolean {
+  const token = authHeader
+    .replace(/^(Apikey|Bearer)\s+/i, "")
+    .trim();
+  const a = Buffer.from(token);
+  const b = Buffer.from(expectedKey);
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,11 +25,17 @@ function extractMerchCode(content: string): string {
 
 export async function POST(req: Request) {
   try {
-    // Optional webhook API key check (configure SEPAY_WEBHOOK_API_KEY on Vercel)
+    // Fail-closed webhook API key check (required in production)
     const expectedKey = process.env.SEPAY_WEBHOOK_API_KEY?.trim();
-    if (expectedKey) {
+    const isProd = process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
+    if (!expectedKey) {
+      if (isProd) {
+        console.error("sepay-webhook: SEPAY_WEBHOOK_API_KEY is missing in production!");
+        return NextResponse.json({ error: "Webhook auth not configured" }, { status: 500 });
+      }
+    } else {
       const authHeader = req.headers.get("authorization") || "";
-      if (!authHeader.includes(expectedKey)) {
+      if (!verifyWebhookApiKey(authHeader, expectedKey)) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
     }

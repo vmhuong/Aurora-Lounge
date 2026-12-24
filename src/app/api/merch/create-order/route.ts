@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { getRateLimiter } from "@/lib/redis";
 import { formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib/format";
 import { generateUniqueOrderCode } from "@/lib/merch-loyalty";
 
@@ -120,6 +121,18 @@ export async function POST(req: Request) {
       decoded = await adminAuth.verifyIdToken(idToken);
     } catch {
       return NextResponse.json({ error: "Phiên đăng nhập đã hết hạn." }, { status: 401 });
+    }
+
+    // Rate limit: max 5 order creations per 10 minutes per user (prevents stock-holding abuse)
+    const rl = getRateLimiter("merch-create-order", 5, "10 m");
+    if (rl) {
+      const { success } = await rl.limit(decoded.uid);
+      if (!success) {
+        return NextResponse.json(
+          { error: "Bạn thao tác đặt hàng quá nhanh. Vui lòng thử lại sau vài phút." },
+          { status: 429 }
+        );
+      }
     }
 
     const body = await req.json();
