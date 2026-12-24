@@ -31,6 +31,80 @@ function toMillis(val: unknown): number {
   return 0;
 }
 
+function computeAuthoritativePrice(
+  prodId: string,
+  pData: Record<string, unknown>,
+  variant: string,
+  salesByProduct: Map<string, Map<string, number>>
+): number {
+  const basePrice = Math.max(0, Number(pData.price) || 0);
+  const vNorm = normKey(variant);
+  let unitPrice = basePrice;
+
+  if (vNorm && vNorm !== "tiêu chuẩn") {
+    // 1. Exact combination matrix (variant_combos)
+    if (Array.isArray(pData.variant_combos) && pData.variant_combos.length > 0) {
+      const matchCombo = (pData.variant_combos as Array<Record<string, unknown>>).find(
+        (c) => normKey(c.key) === vNorm
+      );
+      if (matchCombo && Number(matchCombo.price) > 0) {
+        unitPrice = Number(matchCombo.price);
+      }
+    }
+
+    // 2. Flat variant_options / variantOptions
+    if (unitPrice === basePrice) {
+      const rawVarOpts = Array.isArray(pData.variant_options)
+        ? pData.variant_options
+        : Array.isArray(pData.variantOptions)
+        ? pData.variantOptions
+        : [];
+      const matchOpt = (rawVarOpts as Array<Record<string, unknown>>).find(
+        (o) => normKey(o.label) === vNorm
+      );
+      if (matchOpt && Number(matchOpt.price) > 0) {
+        unitPrice = Number(matchOpt.price);
+      }
+    }
+
+    // 3. Multi-group option_groups / optionGroups fallback
+    if (unitPrice === basePrice) {
+      const rawGroups = Array.isArray(pData.option_groups)
+        ? pData.option_groups
+        : Array.isArray(pData.optionGroups)
+        ? pData.optionGroups
+        : [];
+      const parts = vNorm.split("·").map((s) => s.trim()).filter(Boolean);
+      let foundGroupPrice = 0;
+      for (const g of rawGroups as Array<Record<string, unknown>>) {
+        if (!Array.isArray(g.values)) continue;
+        for (const v of g.values as Array<Record<string, unknown>>) {
+          const labelNorm = normKey(v.label);
+          if ((parts.includes(labelNorm) || labelNorm === vNorm) && Number(v.price) > foundGroupPrice) {
+            foundGroupPrice = Number(v.price);
+          }
+        }
+      }
+      if (foundGroupPrice > 0) {
+        unitPrice = foundGroupPrice;
+      }
+    }
+  }
+
+  // 4. Apply lowest active merch_sales price for this product & variant (if any)
+  const prodSales = salesByProduct.get(prodId);
+  if (prodSales) {
+    const exactSale = prodSales.get(vNorm || "tiêu chuẩn");
+    const defaultSale = prodSales.get("tiêu chuẩn");
+    const bestSale = exactSale ?? (vNorm ? undefined : defaultSale);
+    if (typeof bestSale === "number" && bestSale > 0 && bestSale < unitPrice) {
+      unitPrice = bestSale;
+    }
+  }
+
+  return Math.max(0, Math.round(unitPrice));
+}
+
 export async function POST(req: Request) {
   try {
     const authHeader = req.headers.get("authorization") || "";
@@ -55,7 +129,7 @@ export async function POST(req: Request) {
         id: String(it.id),
         slug: String(it.slug || ""),
         name: String(it.name || "Sản phẩm"),
-        price: Math.max(0, Number(it.price) || 0),
+        price: 0, // Always recomputed authoritatively from Firestore inside transaction
         img: String(it.img || ""),
         variant: String(it.variant || "Tiêu chuẩn").trim(),
         qty: Math.max(1, Math.min(99, Math.floor(Number(it.qty) || 1))),
@@ -81,9 +155,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Thông tin đặt hàng không hợp lệ." }, { status: 400 });
     }
 
-    const subtotal = cleanItems.reduce((sum, it) => sum + it.price * it.qty, 0);
-    const shippingFee = deliveryMethod === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
-
     // Group items by product ID for single read/write per product
     const grouped = new Map<string, Array<{ variant: string; qty: number; name: string }>>();
     for (const it of cleanItems) {
@@ -93,13 +164,20 @@ export async function POST(req: Request) {
     const productEntries = Array.from(grouped.entries());
 
     const orderRef = db.collection("merch_orders").doc();
+    const todayStr = new Date().toISOString().slice(0, 10);
 
-    // Atomic transaction: ALL reads first, then validate stock + lock voucher + write order
+    // Atomic transaction: ALL reads first, then validate prices + stock + points + lock voucher + write order
+    let finalSubtotal = 0;
+    let finalVoucherDiscount = 0;
+    let finalPointsUsed = 0;
+    let finalTotal = 0;
+
     await db.runTransaction(async (tx) => {
-      // 1. Read all product docs
-      const productSnaps = await Promise.all(
-        productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))
-      );
+      // 1. Read all product docs + active merch_sales campaigns
+      const [productSnaps, salesSnap] = await Promise.all([
+        Promise.all(productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))),
+        tx.get(db.collection("merch_sales").where("active", "==", true)),
+      ]);
 
       // 2. Read voucher doc (if applied) — checks compact code doc ID first
       let voucherRef: FirebaseFirestore.DocumentReference | null = null;
@@ -119,11 +197,68 @@ export async function POST(req: Request) {
         }
       }
 
-      // 3. Read user doc for points cap check
-      const userSnap = await tx.get(db.collection("users").doc(decoded.uid));
+      // 3. Read user doc + linked customer doc (still before ANY writes!)
+      const userRef = db.collection("users").doc(decoded.uid);
+      const userSnap = await tx.get(userRef);
       const uData = userSnap.exists ? userSnap.data() || {} : {};
+      const linkedPhone = normalizePhone(uData.linked_phone as string | undefined);
+      let customerRef: FirebaseFirestore.DocumentReference | null = null;
+      let customerSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (linkedPhone && linkedPhone.length >= 9) {
+        customerRef = db.collection("customers").doc(linkedPhone);
+        customerSnap = await tx.get(customerRef);
+      }
 
-      // 4. Validate & prepare voucher discount + ATOMIC LOCK
+      // 4. Build active sales lookup: product_id -> variant_norm -> lowest sale_price
+      const salesByProduct = new Map<string, Map<string, number>>();
+      for (const sd of salesSnap.docs) {
+        const s = sd.data() || {};
+        const start = String(s.start_date || "");
+        const end = String(s.end_date || "");
+        if (start && todayStr < start) continue;
+        if (end && todayStr > end) continue;
+        const list = Array.isArray(s.items) ? s.items : [];
+        for (const row of list) {
+          const r = row as Record<string, unknown>;
+          const pid = String(r.product_id || "");
+          const vNorm = normKey(r.variant || "Tiêu chuẩn");
+          const sp = Number(r.sale_price) || 0;
+          if (!pid || sp <= 0) continue;
+          if (!salesByProduct.has(pid)) salesByProduct.set(pid, new Map());
+          const pMap = salesByProduct.get(pid)!;
+          const prev = pMap.get(vNorm);
+          if (prev === undefined || sp < prev) {
+            pMap.set(vNorm, sp);
+          }
+        }
+      }
+
+      // 5. Recompute authoritative unit price per item & validate stock
+      const productDataById = new Map<string, Record<string, unknown>>();
+      for (let i = 0; i < productEntries.length; i++) {
+        const [prodId, lines] = productEntries[i];
+        const pSnap = productSnaps[i];
+        if (!pSnap.exists) {
+          throw Object.assign(new Error(`Sản phẩm "${lines[0].name}" không còn tồn tại.`), { status: 404 });
+        }
+        productDataById.set(prodId, pSnap.data() || {});
+      }
+
+      for (const it of cleanItems) {
+        const pData = productDataById.get(it.id)!;
+        const authPrice = computeAuthoritativePrice(it.id, pData, it.variant, salesByProduct);
+        if (authPrice <= 0) {
+          throw Object.assign(new Error(`Giá sản phẩm "${it.name}" không hợp lệ.`), { status: 400 });
+        }
+        it.price = authPrice;
+        it.name = String(pData.name || it.name);
+        if (!it.img && pData.img) it.img = String(pData.img);
+      }
+
+      const subtotal = cleanItems.reduce((sum, it) => sum + it.price * it.qty, 0);
+      const shippingFee = deliveryMethod === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
+
+      // 6. Validate & prepare voucher discount + ATOMIC LOCK
       let voucherDiscount = 0;
       let lockedVoucherCode = "";
       if (requestedVoucherCode) {
@@ -153,11 +288,13 @@ export async function POST(req: Request) {
         if (validToMs > 0 && now > validToMs) {
           throw Object.assign(new Error("Mã voucher đã hết hạn."), { status: 400 });
         }
-        if (v.owner_only === true && (v.target_uid || v.target_email)) {
+        if (v.owner_only === true && (v.target_uid || v.target_email || v.target_phone)) {
           const matchUid = v.target_uid && decoded.uid === String(v.target_uid);
           const matchEmail =
             v.target_email && String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase();
-          if (!matchUid && !matchEmail) {
+          const matchPhone =
+            v.target_phone && linkedPhone && normalizePhone(String(v.target_phone)) === linkedPhone;
+          if (!matchUid && !matchEmail && !matchPhone) {
             throw Object.assign(new Error("Mã voucher này chỉ dành cho tài khoản chính chủ."), { status: 403 });
           }
         }
@@ -180,14 +317,11 @@ export async function POST(req: Request) {
         lockedVoucherCode = voucherRef.id;
       }
 
-      // 5. Validate & prepare stock deductions
+      // 7. Validate & prepare stock deductions
       const productUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; patch: Record<string, unknown> }> = [];
       for (let i = 0; i < productEntries.length; i++) {
         const [, lines] = productEntries[i];
         const pSnap = productSnaps[i];
-        if (!pSnap.exists) {
-          throw Object.assign(new Error(`Sản phẩm "${lines[0].name}" không còn tồn tại.`), { status: 404 });
-        }
         const pData = pSnap.data() || {};
         let totalDeduct = 0;
         const combos = Array.isArray(pData.variant_combos)
@@ -256,13 +390,26 @@ export async function POST(req: Request) {
         productUpdates.push({ ref: pSnap.ref, patch });
       }
 
-      // 6. All writes executed atomically
+      // 8. Validate & prepare atomic points deduction
       const afterVoucher = Math.max(0, subtotal - voucherDiscount);
-      const availPoints = Math.max(0, Number(uData.points_balance || 0));
+      const customerPoints =
+        customerSnap && customerSnap.exists ? Number(customerSnap.data()?.points ?? 0) : null;
+      const availPoints = Math.max(
+        0,
+        customerPoints !== null && Number.isFinite(customerPoints)
+          ? customerPoints
+          : Number(uData.points_balance || 0)
+      );
       const maxPoints = Math.min(availPoints, Math.floor(afterVoucher * MAX_POINTS_RATIO));
-      const finalPointsUsed = Math.min(rawPointsUsed, maxPoints);
-      const finalTotal = Math.max(0, afterVoucher - finalPointsUsed) + shippingFee;
+      const pointsToDeduct = Math.min(rawPointsUsed, maxPoints);
+      const total = Math.max(0, afterVoucher - pointsToDeduct) + shippingFee;
 
+      finalSubtotal = subtotal;
+      finalVoucherDiscount = voucherDiscount;
+      finalPointsUsed = pointsToDeduct;
+      finalTotal = total;
+
+      // 9. All writes executed atomically
       for (const upd of productUpdates) {
         tx.update(upd.ref, upd.patch);
       }
@@ -275,6 +422,39 @@ export async function POST(req: Request) {
           used_by_email: customerEmail,
           used_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
+        });
+      }
+
+      if (pointsToDeduct > 0) {
+        const nextBalance = Math.max(0, availPoints - pointsToDeduct);
+        tx.set(
+          userRef,
+          {
+            points_balance: nextBalance,
+            updated_at: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        if (customerRef && customerSnap && customerSnap.exists) {
+          tx.update(customerRef, {
+            points: nextBalance,
+            last_active: FieldValue.serverTimestamp(),
+          });
+        }
+        tx.set(db.collection("loyalty_transactions").doc(), {
+          customer_id: linkedPhone || decoded.uid,
+          customer_name: customerName,
+          customer_phone: linkedPhone || customerPhone,
+          uid: decoded.uid,
+          type: "merch_redeem",
+          order_code: orderCode,
+          table_name: `Mer Online #${orderCode}`,
+          bill_total: subtotal,
+          net_paid: Math.max(0, total - shippingFee),
+          points_used: pointsToDeduct,
+          points_earned: 0,
+          points_balance: nextBalance,
+          created_at: FieldValue.serverTimestamp(),
         });
       }
 
@@ -296,8 +476,11 @@ export async function POST(req: Request) {
         voucher_code: lockedVoucherCode,
         voucher_discount: voucherDiscount,
         shipping_fee: shippingFee,
-        points_used: finalPointsUsed,
-        total: finalTotal,
+        points_used: pointsToDeduct,
+        points_deducted: pointsToDeduct > 0,
+        points_refunded: false,
+        points_awarded: false,
+        total,
         stock_reserved: true,
         stock_refunded: false,
         created_at: FieldValue.serverTimestamp(),
@@ -305,7 +488,15 @@ export async function POST(req: Request) {
       });
     });
 
-    return NextResponse.json({ ok: true, id: orderRef.id, orderCode });
+    return NextResponse.json({
+      ok: true,
+      id: orderRef.id,
+      orderCode,
+      subtotal: finalSubtotal,
+      voucherDiscount: finalVoucherDiscount,
+      pointsUsed: finalPointsUsed,
+      total: finalTotal,
+    });
   } catch (err: unknown) {
     const status = (err as { status?: number })?.status || 500;
     const message = err instanceof Error ? err.message : "Không thể tạo đơn hàng lúc này.";

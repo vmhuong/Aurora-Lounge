@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { normalizePhone } from "@/lib/format";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,15 +73,30 @@ async function runExpirePendingOrders() {
         const freshOrder = freshOrderSnap.data() || {};
         if (freshOrder.status !== "pending_payment") return false;
 
-        // Read voucher doc BEFORE any writes inside the transaction (Firestore requirement)
+        // Read voucher, product, user & customer docs BEFORE any writes inside the transaction (Firestore requirement)
         const usedVoucherCode = String(freshOrder.voucher_code || "").trim().toUpperCase();
         const vRef = usedVoucherCode ? db.collection("voucher_codes").doc(usedVoucherCode) : null;
         const vSnap = vRef ? await tx.get(vRef) : null;
 
-        // Restore variant/combo & total stock atomically if reserved & not yet refunded
-        if (freshOrder.stock_reserved && !freshOrder.stock_refunded) {
+        const ptsUsed = Math.max(0, Number(freshOrder.points_used) || 0);
+        const shouldRefundPoints =
+          ptsUsed > 0 && freshOrder.points_deducted === true && !freshOrder.points_refunded && Boolean(freshOrder.uid);
+        const userRef = shouldRefundPoints ? db.collection("users").doc(String(freshOrder.uid)) : null;
+        const userSnap = userRef ? await tx.get(userRef) : null;
+        const linkedPhone = userSnap?.exists
+          ? normalizePhone(userSnap.data()?.linked_phone as string | undefined)
+          : "";
+        const customerRef =
+          shouldRefundPoints && linkedPhone.length >= 9
+            ? db.collection("customers").doc(linkedPhone)
+            : null;
+        const customerSnap = customerRef ? await tx.get(customerRef) : null;
+
+        // Read all product docs BEFORE any writes inside the transaction
+        const shouldRefundStock = Boolean(freshOrder.stock_reserved && !freshOrder.stock_refunded);
+        const grouped = new Map<string, Array<{ variant: string; qty: number }>>();
+        if (shouldRefundStock) {
           const items = Array.isArray(freshOrder.items) ? freshOrder.items : [];
-          const grouped = new Map<string, Array<{ variant: string; qty: number }>>();
           for (const item of items) {
             if (!item || !item.id) continue;
             const qty = Math.max(0, Number(item.qty) || 0);
@@ -88,13 +104,16 @@ async function runExpirePendingOrders() {
             if (!grouped.has(item.id)) grouped.set(item.id, []);
             grouped.get(item.id)!.push({ variant: String(item.variant || "").trim(), qty });
           }
+        }
+        const productEntries = Array.from(grouped.entries());
+        const productSnaps = shouldRefundStock
+          ? await Promise.all(
+              productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))
+            )
+          : [];
 
-          // All reads before writes inside Firestore transaction
-          const productEntries = Array.from(grouped.entries());
-          const productSnaps = await Promise.all(
-            productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))
-          );
-
+        // Restore variant/combo & total stock atomically if reserved & not yet refunded
+        if (shouldRefundStock) {
           productEntries.forEach(([, lines], idx) => {
             const pSnap = productSnaps[idx];
             if (!pSnap.exists) return;
@@ -154,22 +173,63 @@ async function runExpirePendingOrders() {
             tx.update(vRef, {
               status: "available",
               used_by_order: FieldValue.delete(),
+              used_by_uid: FieldValue.delete(),
+              used_by_email: FieldValue.delete(),
+              used_at: FieldValue.delete(),
               applied_table: FieldValue.delete(),
               updated_at: FieldValue.serverTimestamp(),
             });
           }
         }
 
+        const code = String(freshOrder.order_code || docSnap.id);
+
+        // Hoàn lại điểm đã trừ khi tạo đơn (nếu có)
+        if (shouldRefundPoints && userRef) {
+          const currPts =
+            customerSnap && customerSnap.exists
+              ? Math.max(0, Number(customerSnap.data()?.points ?? 0))
+              : Math.max(0, Number(userSnap?.data()?.points_balance ?? 0));
+          const nextPts = currPts + ptsUsed;
+
+          tx.set(
+            userRef,
+            { points_balance: nextPts, updated_at: FieldValue.serverTimestamp() },
+            { merge: true }
+          );
+          if (customerRef && customerSnap && customerSnap.exists) {
+            tx.update(customerRef, {
+              points: nextPts,
+              last_active: FieldValue.serverTimestamp(),
+            });
+          }
+          tx.set(db.collection("loyalty_transactions").doc(), {
+            customer_id: linkedPhone || String(freshOrder.uid),
+            customer_name: String(freshOrder.customer_name || ""),
+            customer_phone: linkedPhone || String(freshOrder.customer_phone || ""),
+            uid: String(freshOrder.uid),
+            type: "merch_refund",
+            order_code: code,
+            table_name: `Hoàn điểm quá hạn đơn #${code}`,
+            bill_total: 0,
+            net_paid: 0,
+            points_used: 0,
+            points_earned: ptsUsed,
+            points_balance: nextPts,
+            created_at: FieldValue.serverTimestamp(),
+          });
+        }
+
         tx.update(docSnap.ref, {
           status: "cancelled",
           stock_refunded: freshOrder.stock_reserved ? true : Boolean(freshOrder.stock_refunded),
+          points_refunded: shouldRefundPoints ? true : Boolean(freshOrder.points_refunded),
           cancel_reason: "Tự động hủy quá 30 phút chưa thanh toán (Cron)",
           auto_cancelled_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
         });
 
         const auditRef = db.collection("audit_logs").doc();
-        const code = String(freshOrder.order_code || docSnap.id);
         tx.set(auditRef, {
           action: "MERCH_ORDER_AUTO_CANCEL",
           category: "MERCH",

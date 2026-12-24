@@ -570,25 +570,46 @@ export function AccountClient() {
   };
 
   const handleCancelOrder = async (order: MerchOrderRow) => {
-    if (!db) return;
-    const isPaidRequest = order.status === "paid";
-    const nextStatus = isPaidRequest ? "cancel_requested" : "cancelled";
-    await updateDoc(doc(db, "merch_orders", order.id), {
-      status: nextStatus,
-      cancel_reason: isPaidRequest
-        ? "Khách yêu cầu hủy đơn đã CK"
-        : "Khách tự hủy đơn chờ CK",
-      updated_at: serverTimestamp(),
-    });
-    if (!isPaidRequest) {
-      await refundOrderStock(order.id);
+    const fbUser = auth?.currentUser;
+    if (!fbUser) {
+      showToast("Vui lòng đăng nhập lại để hủy đơn.");
+      return;
     }
-    setCancelOrderTarget(null);
-    showToast(
-      isPaidRequest
-        ? `Đã gửi yêu cầu hủy đơn ${order.order_code}!`
-        : `Đã hủy đơn ${order.order_code}!`
-    );
+    const isPaidRequest = order.status === "paid";
+    try {
+      const idToken = await fbUser.getIdToken();
+      const res = await fetch("/api/merch/cancel-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orderId: order.id,
+          reason: isPaidRequest
+            ? "Khách yêu cầu hủy đơn đã CK"
+            : "Khách tự hủy đơn chờ CK",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Không thể hủy đơn lúc này.");
+        return;
+      }
+      setCancelOrderTarget(null);
+      if (data.status === "cancel_requested") {
+        showToast(`Đã gửi yêu cầu hủy đơn ${order.order_code}!`);
+      } else {
+        const extra: string[] = [];
+        if (data.refundedVoucher) extra.push(`hoàn mã ${data.refundedVoucher}`);
+        if (Number(data.refundedPoints) > 0) extra.push(`hoàn ${Number(data.refundedPoints).toLocaleString("vi-VN")} điểm`);
+        showToast(
+          `Đã hủy đơn ${order.order_code}${extra.length ? ` (${extra.join(", ")})` : ""}!`
+        );
+      }
+    } catch {
+      showToast("Lỗi kết nối khi hủy đơn hàng.");
+    }
   };
 
   const handleSubmitReview = async (e: React.FormEvent) => {
