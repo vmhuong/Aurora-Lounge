@@ -3,6 +3,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { getRateLimiter } from "@/lib/redis";
 import { normalizePhone } from "@/lib/format";
+import { escapeHtml, sendAuroraMail, wrapAuroraEmailHtml } from "@/lib/mailer";
+import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,6 +79,9 @@ export async function POST(req: Request) {
     let refundedVoucher = "";
     let refundedPoints = 0;
     let orderCode = orderId;
+    let customerEmail = "";
+    let customerName = "Quý khách";
+    let finalCancelReason = customReason;
 
     await db.runTransaction(async (tx) => {
       // 1. Read order first
@@ -86,6 +91,8 @@ export async function POST(req: Request) {
       }
       const order = orderSnap.data() || {};
       orderCode = String(order.order_code || orderId);
+      customerEmail = String(order.customer_email || "").trim().toLowerCase();
+      customerName = String(order.customer_name || "Quý khách").trim();
 
       // Authorization check: staff OR order owner
       const isOwner = Boolean(order.uid && order.uid === decoded.uid);
@@ -263,6 +270,7 @@ export async function POST(req: Request) {
 
       const reason =
         customReason || (isStaff ? "Admin hủy đơn Mer" : "Khách tự hủy đơn chờ CK");
+      finalCancelReason = reason;
       tx.update(orderRef, {
         status: "cancelled",
         stock_refunded: order.stock_reserved ? true : Boolean(order.stock_refunded),
@@ -292,6 +300,34 @@ export async function POST(req: Request) {
         timestamp_ms: Date.now(),
       });
     });
+
+    const finalOutcome = outcome as "cancelled" | "cancel_requested";
+    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://aurora-lounge.vercel.app").replace(/\/+$/, "");
+    if (finalOutcome === "cancel_requested") {
+      sendTelegramAlert(
+        `⚠️ <b>Khách yêu cầu hủy đơn đã CK #${escapeTelegramHtml(orderCode)}</b>\n` +
+          `• Khách: ${escapeTelegramHtml(customerName)}\n` +
+          `• Lý do: ${escapeTelegramHtml(finalCancelReason || "Khách yêu cầu hủy")}`
+      ).catch(() => {});
+    } else if (finalOutcome === "cancelled" && customerEmail) {
+      const refundParts: string[] = [];
+      if (refundedVoucher) refundParts.push(`Mã ưu đãi <strong>${escapeHtml(refundedVoucher)}</strong> đã được hoàn về ví.`);
+      if (refundedPoints > 0) refundParts.push(`Đã hoàn lại <strong>${refundedPoints.toLocaleString("vi-VN")} điểm</strong> vào tài khoản.`);
+      sendAuroraMail({
+        to: customerEmail,
+        subject: `Đơn hàng #${orderCode} đã được hủy — Aurora Coffee & Lounge`,
+        html: wrapAuroraEmailHtml({
+          title: `Đơn hàng #${orderCode} đã hủy`,
+          intro: `Xin chào ${customerName}, đơn hàng của bạn đã được hủy thành công.`,
+          bodyHtml: `<div style="padding:14px 16px;background:#ffffff;border:1px solid #e4dfd5;border-radius:12px;font-size:13px;line-height:1.6;">
+            <div>Lý do: <strong>${escapeHtml(finalCancelReason || "Theo yêu cầu")}</strong></div>
+            ${refundParts.length ? `<div style="margin-top:8px;color:#166534;">${refundParts.join("<br/>")}</div>` : ""}
+          </div>`,
+          ctaLabel: "Quay lại cửa hàng Mer →",
+          ctaUrl: `${siteUrl}/mer`,
+        }),
+      }).catch(() => {});
+    }
 
     return NextResponse.json(
       {

@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
+import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
     const time = String(body.booking_time || "").trim().slice(0, 5);
     const customerName = String(body.customer_name || "").trim().slice(0, 120);
     const cleanPhone = normalizePhone(body.customer_phone);
+    const customerEmail = String(body.customer_email || "").trim().toLowerCase().slice(0, 254);
     const guests = Math.min(20, Math.max(1, Number(body.guests) || 2));
     const occasions = Array.isArray(body.occasions)
       ? body.occasions.map((x: unknown) => String(x)).slice(0, 10)
@@ -161,6 +163,7 @@ export async function POST(req: Request) {
         zone: safeZone,
         customer_name: customerName,
         customer_phone: cleanPhone,
+        customer_email: customerEmail,
         guests,
         guest_count: guests,
         booking_date: date,
@@ -183,6 +186,13 @@ export async function POST(req: Request) {
         updated_at: FieldValue.serverTimestamp(),
       });
     });
+
+    sendTelegramAlert(
+      `📅 <b>Yêu cầu đặt bàn mới #${escapeTelegramHtml(code)}</b>\n` +
+        `• Khách: ${escapeTelegramHtml(customerName)} (${escapeTelegramHtml(cleanPhone)})\n` +
+        `• Thời gian: <b>${escapeTelegramHtml(time)} · ${escapeTelegramHtml(date)}</b> (${guests} khách)\n` +
+        `• Bàn: ${tableId ? `Bàn ${escapeTelegramHtml(tableId)}` : "Nhờ quán xếp"}`
+    ).catch(() => {});
 
     return NextResponse.json({
       ok: true,

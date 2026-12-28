@@ -39,6 +39,8 @@ interface OrderDoc {
   customer_email?: string;
   delivery_method?: string;
   shipping_address?: string;
+  shipping_carrier?: string;
+  tracking_code?: string;
   pickup_slot?: string;
   note?: string;
   items?: { id?: string; name: string; variant: string; qty: number; price: number; img?: string }[];
@@ -290,6 +292,34 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Shipping Tracking Card */}
+      {(order.tracking_code || order.shipping_carrier) && order.status !== "cancelled" && (
+        <div className="bg-white/90 rounded-md p-4 md:p-5 border border-forest/15 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-forest text-stonebg flex items-center justify-center shrink-0">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-widest text-forest/55">
+                Thông tin vận đơn{order.shipping_carrier ? ` · ${order.shipping_carrier}` : ""}
+              </div>
+              <div className="font-mono font-bold text-base text-forest mt-0.5">
+                {order.tracking_code || "Đang cập nhật mã vận đơn"}
+              </div>
+            </div>
+          </div>
+          {order.tracking_code && (
+            <button
+              type="button"
+              onClick={() => copyText(order.tracking_code!, "mã vận đơn")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-stonebg hover:bg-forest hover:text-stonebg text-xs font-semibold transition cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" /> Sao chép mã vận đơn
+            </button>
+          )}
         </div>
       )}
 

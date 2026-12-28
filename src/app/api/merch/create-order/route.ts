@@ -4,6 +4,7 @@ import { getAdminServices } from "@/lib/firebase-admin";
 import { getRateLimiter } from "@/lib/redis";
 import { formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib/format";
 import { generateUniqueOrderCode } from "@/lib/merch-loyalty";
+import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -186,13 +187,19 @@ export async function POST(req: Request) {
     let finalVoucherDiscount = 0;
     let finalPointsUsed = 0;
     let finalTotal = 0;
+    const lowStockAlerts: string[] = [];
 
     await db.runTransaction(async (tx) => {
-      // 1. Read all product docs + active merch_sales campaigns
-      const [productSnaps, salesSnap] = await Promise.all([
+      // 1. Read all product docs + active merch_sales campaigns + low-stock threshold
+      const [productSnaps, salesSnap, invCfgSnap] = await Promise.all([
         Promise.all(productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))),
         tx.get(db.collection("merch_sales").where("active", "==", true)),
+        tx.get(db.collection("settings").doc("merch_inventory")),
       ]);
+      const lowStockThreshold = Math.max(
+        1,
+        Number(invCfgSnap.exists ? invCfgSnap.data()?.low_stock_threshold ?? 10 : 10)
+      );
 
       // 2. Read voucher doc (if applied) — checks compact code doc ID first
       let voucherRef: FirebaseFirestore.DocumentReference | null = null;
@@ -396,10 +403,14 @@ export async function POST(req: Request) {
             { status: 409 }
           );
         }
+        const nextStock = currStock - totalDeduct;
         const patch: Record<string, unknown> = {
-          stock: currStock - totalDeduct,
+          stock: nextStock,
           updated_at: FieldValue.serverTimestamp(),
         };
+        if (nextStock < lowStockThreshold) {
+          lowStockAlerts.push(`${String(pData.name || lines[0].name)} (còn ${nextStock})`);
+        }
         if (combos && combos.length > 0) patch.variant_combos = combos;
         if (groups && groups.length > 0) patch.option_groups = groups;
         productUpdates.push({ ref: pSnap.ref, patch });
@@ -502,6 +513,13 @@ export async function POST(req: Request) {
         updated_at: FieldValue.serverTimestamp(),
       });
     });
+
+    if (lowStockAlerts.length > 0) {
+      sendTelegramAlert(
+        `📦 <b>Cảnh báo sắp hết hàng Mer</b> (sau đơn #${escapeTelegramHtml(orderCode)}):\n` +
+          lowStockAlerts.map((x) => `• ${escapeTelegramHtml(x)}`).join("\n")
+      ).catch(() => {});
+    }
 
     return NextResponse.json({
       ok: true,

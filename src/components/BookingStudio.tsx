@@ -251,6 +251,7 @@ export function BookingStudio({
           zone: zoneKey,
           customer_name: name.trim(),
           customer_phone: cleanPhone,
+          customer_email: user?.email || "",
           guests: Number(guests) || 2,
           booking_date: date,
           booking_time: time,
