@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Calendar,
   CheckCircle2,
@@ -80,6 +81,30 @@ function getDefaultBookingDateTime(now = new Date()): { date: string; time: stri
     date: toLocalDateStr(target),
     time: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
   };
+}
+
+export function BookingStudioFromParams() {
+  const searchParams = useSearchParams();
+  const rawZone = (searchParams.get("zone") || "A").toUpperCase();
+  const initialZone: ZoneKey =
+    rawZone === "B" || rawZone === "C" ? rawZone : "A";
+  const spotParam = searchParams.get("spot") || "";
+  const dateParam = searchParams.get("date") || "";
+  const timeParam = searchParams.get("time") || "";
+  const eventParam = searchParams.get("event") || "";
+  const initialDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : "";
+  const initialTime = /^\d{2}:\d{2}$/.test(timeParam) ? timeParam : "";
+  const initialEventTitle = eventParam ? eventParam.slice(0, 120) : "";
+
+  return (
+    <BookingStudio
+      initialZone={initialZone}
+      initialSpotId={spotParam}
+      initialDate={initialDate}
+      initialTime={initialTime}
+      initialEventTitle={initialEventTitle}
+    />
+  );
 }
 
 export function BookingStudio({
