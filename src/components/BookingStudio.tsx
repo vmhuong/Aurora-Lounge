@@ -44,6 +44,43 @@ interface LiveBookingSlot {
   status: string;
 }
 
+function toLocalDateStr(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Default booking slot = current time + 30 minutes, rounded UP to the nearest 15-minute mark.
+ * Respects store hours (07:00–23:00): before 07:00 -> 07:00 today; after 22:30 -> 09:00 tomorrow.
+ */
+function getDefaultBookingDateTime(now = new Date()): { date: string; time: string } {
+  const target = new Date(now.getTime() + 30 * 60 * 1000);
+  const roundedMins = Math.ceil(target.getMinutes() / 15) * 15;
+  target.setMinutes(roundedMins, 0, 0);
+
+  const hh = target.getHours();
+  const mm = target.getMinutes();
+  const totalMins = hh * 60 + mm;
+
+  // Before opening (07:00) -> clamp to 07:00 same day
+  if (totalMins < 7 * 60) {
+    return { date: toLocalDateStr(target), time: "07:00" };
+  }
+  // Past last booking slot (22:30) or crossed midnight -> roll to 09:00 next day
+  if (totalMins > 22 * 60 + 30 || toLocalDateStr(target) !== toLocalDateStr(now)) {
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return { date: toLocalDateStr(tomorrow), time: "09:00" };
+  }
+
+  return {
+    date: toLocalDateStr(target),
+    time: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
+  };
+}
+
 export function BookingStudio({
   initialZone = "A",
   initialSpotId = "",
@@ -65,14 +102,22 @@ export function BookingStudio({
     const found = zones[initialZone].spots.find((s) => s.id === initialSpotId);
     return found ? [found] : [];
   });
+  const hasInitialDate = Boolean(initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate));
+  const hasInitialTime = Boolean(initialTime && /^\d{2}:\d{2}$/.test(initialTime));
   const [date, setDate] = useState(() =>
-    initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
-      ? initialDate
-      : new Date().toISOString().slice(0, 10)
+    hasInitialDate ? initialDate : getDefaultBookingDateTime().date
   );
   const [time, setTime] = useState(() =>
-    initialTime && /^\d{2}:\d{2}$/.test(initialTime) ? initialTime : "19:00"
+    hasInitialTime ? initialTime : getDefaultBookingDateTime().time
   );
+
+  // Sync default date/time on client mount so SSR/CDN cache never serves a stale time
+  useEffect(() => {
+    if (hasInitialDate && hasInitialTime) return;
+    const def = getDefaultBookingDateTime();
+    if (!hasInitialDate) setDate(def.date);
+    if (!hasInitialTime) setTime(def.time);
+  }, [hasInitialDate, hasInitialTime]);
   const [eventBanner, setEventBanner] = useState(initialEventTitle);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
