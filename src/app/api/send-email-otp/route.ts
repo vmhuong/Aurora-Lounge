@@ -117,7 +117,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // 4. Chống 2 tài khoản dùng chung 1 SĐT tích điểm
+    // 4. Chống 2 tài khoản dùng chung 1 SĐT tích điểm (kiểm tra cả users và customers)
     const dupSnap = await db
       .collection("users")
       .where("linked_phone", "==", phone)
@@ -129,6 +129,24 @@ export async function POST(req: Request) {
         { error: "Số điện thoại này đã được liên kết với một tài khoản khác. Vui lòng tới quầy để được hỗ trợ." },
         { status: 409 }
       );
+    }
+
+    const custPhoneSnap = await db.collection("customers").doc(phone).get();
+    if (custPhoneSnap.exists) {
+      const cData = custPhoneSnap.data() || {};
+      const cEmail = String(cData.linked_email || "").trim().toLowerCase();
+      const cUid = String(cData.linked_uid || "").trim();
+      if ((cUid && cUid !== decoded.uid) || (cEmail && cEmail !== email)) {
+        const masked = cEmail.includes("@")
+          ? `${cEmail.slice(0, Math.min(2, cEmail.indexOf("@")))}***@${cEmail.split("@")[1]}`
+          : "tài khoản khác";
+        return NextResponse.json(
+          {
+            error: `Số điện thoại ${phone} đã được liên kết với email ${masked}. Không thể liên kết đè sang tài khoản này.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const smtpUser = process.env.SMTP_USER?.trim();

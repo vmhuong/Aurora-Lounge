@@ -144,6 +144,19 @@ export async function POST(req: Request) {
       );
     }
 
+    const existingCustCheck = await db.collection("customers").doc(phone).get();
+    if (existingCustCheck.exists) {
+      const cData = existingCustCheck.data() || {};
+      const cEmail = String(cData.linked_email || "").trim().toLowerCase();
+      const cUid = String(cData.linked_uid || "").trim();
+      if ((cUid && cUid !== decoded.uid) || (cEmail && cEmail !== email)) {
+        return NextResponse.json(
+          { error: `Số điện thoại ${phone} đã được liên kết với một email khác. Không thể liên kết đè.` },
+          { status: 409 }
+        );
+      }
+    }
+
     // 4. Đồng bộ đầy đủ hồ sơ customers/{phone} (tạo mới nếu khách chưa từng mua tại quầy)
     // Nếu có hồ sơ cũ (auto-ID) cùng SĐT thì hợp nhất sang doc ID chuẩn customers/{phone} để không tạo 2 dòng trùng
     let points = typeof uData.points_balance === "number" ? uData.points_balance : 0;

@@ -597,7 +597,9 @@ export function AccountClient() {
       setOtpInput("");
       showToast(`Đã gửi mã OTP 6 số tới ${user.email}!`);
     } catch {
-      setOtpError("Lỗi kết nối khi gửi mã OTP.");
+      const msg = "Lỗi kết nối khi gửi mã OTP. Vui lòng thử lại.";
+      setOtpError(msg);
+      showToast(msg);
     } finally {
       setOtpBusy(false);
     }
@@ -629,7 +631,9 @@ export function AccountClient() {
       });
       const data = await res.json();
       if (!res.ok || !data.verified) {
-        setOtpError(data.error || "Mã OTP không chính xác.");
+        const msg = data.error || "Mã OTP không chính xác.";
+        setOtpError(msg);
+        showToast(msg);
         return;
       }
 
@@ -643,7 +647,9 @@ export function AccountClient() {
           : `Đã liên kết SĐT ${data.linkedPhone} thành công!`
       );
     } catch {
-      setOtpError("Không thể hoàn tất xác thực OTP lúc này.");
+      const msg = "Không thể hoàn tất xác thực OTP lúc này.";
+      setOtpError(msg);
+      showToast(msg);
     } finally {
       setOtpBusy(false);
     }
