@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
 import { getTierAndRate } from "@/lib/merch-loyalty";
+import { findActiveStaffByPhone } from "@/lib/staff-privilege";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 
 export const runtime = "nodejs";
@@ -76,7 +77,48 @@ export async function POST(req: Request) {
       );
     }
 
-    // Look up customer by doc ID or phone field
+    // 1. Check active staff privilege FIRST (Staff Card: -20%, no points)
+    const activeStaff = await findActiveStaffByPhone(db, phone);
+    if (activeStaff) {
+      await tableRef.set(
+        {
+          attached_customer: {
+            id: activeStaff.id,
+            name: activeStaff.name,
+            phone: activeStaff.phone,
+            role: activeStaff.role,
+            role_label: activeStaff.roleLabel,
+            is_staff: true,
+            staff_discount_rate: activeStaff.discountRate,
+            tier: "staff",
+            points: 0,
+            total_spend: 0,
+          },
+          use_points: false,
+          applied_voucher: null,
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return NextResponse.json(
+        {
+          ok: true,
+          member: {
+            name: activeStaff.name,
+            phone: activeStaff.phone,
+            tier: "staff",
+            tierLabel: `${activeStaff.roleLabel} · Giảm 20%`,
+            roleLabel: activeStaff.roleLabel,
+            is_staff: true,
+            discount_rate: activeStaff.discountRate,
+            points: 0,
+          },
+        },
+        { headers }
+      );
+    }
+
+    // 2. Look up regular customer by doc ID or phone field
     let custDoc = await db.collection("customers").doc(phone).get();
     if (!custDoc.exists) {
       const qSnap = await db.collection("customers").where("phone", "==", phone).limit(1).get();

@@ -65,8 +65,11 @@ export function CheckoutClient() {
     idempotencyKeyRef.current = makeIdempotencyKey();
   }, [cartSignature, delivery, appliedVoucher?.code, pointsToUse]);
 
+  const isStaff = Boolean(user?.isStaffMember);
+  const staffDiscount = isStaff ? Math.round(subtotal * (user?.staffDiscountRate || 0.2)) : 0;
+
   const voucherDiscount = (() => {
-    if (!appliedVoucher) return 0;
+    if (isStaff || !appliedVoucher) return 0;
     if (appliedVoucher.type === "percent") {
       const raw = Math.round((subtotal * appliedVoucher.value) / 100);
       return appliedVoucher.maxDiscount > 0 ? Math.min(raw, appliedVoucher.maxDiscount) : raw;
@@ -91,15 +94,16 @@ export function CheckoutClient() {
       .catch(() => {});
   }, []);
 
-  const afterVoucher = Math.max(0, subtotal - voucherDiscount);
-  const maxPoints = user
-    ? Math.min(user.points, Math.floor(afterVoucher * MAX_POINTS_RATIO))
-    : 0;
-  const clampedPoints = Math.min(Math.max(0, pointsToUse), maxPoints);
+  const afterVoucher = Math.max(0, subtotal - (isStaff ? staffDiscount : voucherDiscount));
+  const maxPoints =
+    user && !isStaff
+      ? Math.min(user.points, Math.floor(afterVoucher * MAX_POINTS_RATIO))
+      : 0;
+  const clampedPoints = isStaff ? 0 : Math.min(Math.max(0, pointsToUse), maxPoints);
   const isFreeShip = freeShipThreshold > 0 && subtotal >= freeShipThreshold;
   const shippingFee = delivery === "ship" && subtotal > 0 ? (isFreeShip ? 0 : baseShippingFee) : 0;
   const total = Math.max(0, afterVoucher - clampedPoints) + shippingFee;
-  const estEarnPoints = Math.round(Math.max(0, afterVoucher - clampedPoints) * 0.05);
+  const estEarnPoints = isStaff ? 0 : Math.round(Math.max(0, afterVoucher - clampedPoints) * 0.05);
 
   const handleApplyVoucher = async () => {
     const code = voucherInput.trim().toUpperCase();
@@ -457,105 +461,127 @@ export function CheckoutClient() {
             ))}
           </div>
 
-          {/* Points Picker (<= 20% subtotal) */}
-          <div className="p-4 rounded-sm bg-stonebg space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold flex items-center gap-1.5">
-                <Coins className="w-4 h-4 text-terra" /> Dùng điểm tích lũy (≤ 20%)
-              </span>
-              <span className="text-forest/60">Có {formatVND(user.points)}</span>
-            </div>
-            {maxPoints > 0 ? (
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={0}
-                  max={maxPoints}
-                  step={1000}
-                  value={clampedPoints}
-                  onChange={(e) => setPointsToUse(Number(e.target.value))}
-                  className="flex-1 accent-terra"
-                />
-                <button
-                  type="button"
-                  onClick={() => setPointsToUse(clampedPoints === maxPoints ? 0 : maxPoints)}
-                  className="px-3 py-1 rounded-sm bg-forest text-stonebg font-semibold cursor-pointer shrink-0"
-                >
-                  {clampedPoints === maxPoints ? "Bỏ dùng" : `Tối đa`}
-                </button>
+          {isStaff ? (
+            <div className="p-4 rounded-sm bg-forest text-stonebg space-y-1.5 border border-ochre/30">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-ochre flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" /> Đặc quyền Nhân viên Aurora (-20%)
+                </span>
+                <span className="font-bold text-amber-300">-{formatVND(staffDiscount)}</span>
               </div>
-            ) : (
-              <p className="text-[11px] text-forest/60">
-                {user.points === 0
-                  ? "Liên kết SĐT tại quán để dùng điểm tích lũy giảm tối đa 20%."
-                  : "Không đủ điểm áp dụng."}
+              <p className="text-[11px] text-stonebg/75 leading-relaxed">
+                Tự động giảm 20% tiền hàng cho tài khoản Staff ({user.staffRoleLabel || "Nhân viên"}). Không cộng dồn mã voucher và không áp dụng tích/dùng điểm.
               </p>
-            )}
-            {clampedPoints > 0 && (
-              <div className="text-emerald-700 font-semibold">
-                Giảm ngay -{formatVND(clampedPoints)}
-              </div>
-            )}
-          </div>
-
-          {/* Voucher Input (Mer Online) */}
-          <div className="p-4 rounded-sm bg-stonebg space-y-2">
-            <div className="font-semibold flex items-center gap-1.5 text-forest">
-              <Tag className="w-4 h-4 text-terra" /> Mã giảm giá Mer Online
             </div>
-            {appliedVoucher ? (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-sm bg-emerald-50 border border-emerald-200 text-xs">
-                <div>
-                  <strong className="font-mono text-emerald-800">{appliedVoucher.code}</strong>
-                  <span className="text-emerald-700 ml-1.5">· {appliedVoucher.label}</span>
+          ) : (
+            <>
+              {/* Points Picker (<= 20% subtotal) */}
+              <div className="p-4 rounded-sm bg-stonebg space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <Coins className="w-4 h-4 text-terra" /> Dùng điểm tích lũy (≤ 20%)
+                  </span>
+                  <span className="text-forest/60">Có {formatVND(user.points)}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAppliedVoucher(null);
-                    setVoucherInput("");
-                  }}
-                  className="text-red-600 font-semibold hover:underline cursor-pointer"
-                >
-                  Bỏ
-                </button>
+                {maxPoints > 0 ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0}
+                      max={maxPoints}
+                      step={1000}
+                      value={clampedPoints}
+                      onChange={(e) => setPointsToUse(Number(e.target.value))}
+                      className="flex-1 accent-terra"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPointsToUse(clampedPoints === maxPoints ? 0 : maxPoints)}
+                      className="px-3 py-1 rounded-sm bg-forest text-stonebg font-semibold cursor-pointer shrink-0"
+                    >
+                      {clampedPoints === maxPoints ? "Bỏ dùng" : `Tối đa`}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-forest/60">
+                    {user.points === 0
+                      ? "Liên kết SĐT tại quán để dùng điểm tích lũy giảm tối đa 20%."
+                      : "Không đủ điểm áp dụng."}
+                  </p>
+                )}
+                {clampedPoints > 0 && (
+                  <div className="text-emerald-700 font-semibold">
+                    Giảm ngay -{formatVND(clampedPoints)}
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={voucherInput}
-                  onChange={(e) => setVoucherInput(e.target.value.toUpperCase())}
-                  placeholder="Nhập mã voucher..."
-                  className="flex-1 h-9 px-3 rounded-sm bg-white border border-forest/15 font-mono text-xs focus:outline-none focus:border-forest"
-                />
-                <button
-                  type="button"
-                  disabled={voucherLoading || !voucherInput.trim()}
-                  onClick={handleApplyVoucher}
-                  className="px-4 h-9 rounded-sm bg-forest hover:bg-terra disabled:opacity-50 text-stonebg text-xs font-semibold cursor-pointer transition shrink-0"
-                >
-                  {voucherLoading ? "..." : "Áp dụng"}
-                </button>
+
+              {/* Voucher Input (Mer Online) */}
+              <div className="p-4 rounded-sm bg-stonebg space-y-2">
+                <div className="font-semibold flex items-center gap-1.5 text-forest">
+                  <Tag className="w-4 h-4 text-terra" /> Mã giảm giá Mer Online
+                </div>
+                {appliedVoucher ? (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-sm bg-emerald-50 border border-emerald-200 text-xs">
+                    <div>
+                      <strong className="font-mono text-emerald-800">{appliedVoucher.code}</strong>
+                      <span className="text-emerald-700 ml-1.5">· {appliedVoucher.label}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedVoucher(null);
+                        setVoucherInput("");
+                      }}
+                      className="text-red-600 font-semibold hover:underline cursor-pointer"
+                    >
+                      Bỏ
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={voucherInput}
+                      onChange={(e) => setVoucherInput(e.target.value.toUpperCase())}
+                      placeholder="Nhập mã voucher..."
+                      className="flex-1 h-9 px-3 rounded-sm bg-white border border-forest/15 font-mono text-xs focus:outline-none focus:border-forest"
+                    />
+                    <button
+                      type="button"
+                      disabled={voucherLoading || !voucherInput.trim()}
+                      onClick={handleApplyVoucher}
+                      className="px-4 h-9 rounded-sm bg-forest hover:bg-terra disabled:opacity-50 text-stonebg text-xs font-semibold cursor-pointer transition shrink-0"
+                    >
+                      {voucherLoading ? "..." : "Áp dụng"}
+                    </button>
+                  </div>
+                )}
+                {voucherErr && (
+                  <p className="text-[11px] text-red-600 font-medium">{voucherErr}</p>
+                )}
               </div>
-            )}
-            {voucherErr && (
-              <p className="text-[11px] text-red-600 font-medium">{voucherErr}</p>
-            )}
-          </div>
+            </>
+          )}
 
           <div className="space-y-1.5 text-sm pt-2 border-t border-forest/10">
             <div className="flex justify-between text-forest/70">
               <span>Tiền hàng</span>
               <span>{formatVND(subtotal)}</span>
             </div>
-            {voucherDiscount > 0 && (
+            {isStaff && staffDiscount > 0 && (
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>Đặc quyền Staff (-20%)</span>
+                <span>-{formatVND(staffDiscount)}</span>
+              </div>
+            )}
+            {!isStaff && voucherDiscount > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
                 <span>Mã giảm giá ({appliedVoucher?.code})</span>
                 <span>-{formatVND(voucherDiscount)}</span>
               </div>
             )}
-            {clampedPoints > 0 && (
+            {!isStaff && clampedPoints > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
                 <span>Trừ điểm</span>
                 <span>-{formatVND(clampedPoints)}</span>
@@ -569,9 +595,11 @@ export function CheckoutClient() {
               <span>Tổng thanh toán</span>
               <span className="text-terra">{formatVND(total)}</span>
             </div>
-            <div className="text-[11px] text-emerald-700">
-              Dự kiến tích thêm ~{formatVND(estEarnPoints)} điểm sau khi hoàn tất đơn.
-            </div>
+            {!isStaff && (
+              <div className="text-[11px] text-emerald-700">
+                Dự kiến tích thêm ~{formatVND(estEarnPoints)} điểm sau khi hoàn tất đơn.
+              </div>
+            )}
           </div>
 
           <button

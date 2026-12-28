@@ -5,6 +5,7 @@ import { getRateLimiter } from "@/lib/redis";
 import { formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib/format";
 import { generateUniqueOrderCode } from "@/lib/merch-loyalty";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
+import { getStaffRoleLabel, STAFF_DISCOUNT_RATE } from "@/lib/staff-privilege";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -213,6 +214,8 @@ export async function POST(req: Request) {
     // Atomic transaction: ALL reads first, then validate prices + stock + points + lock voucher + write order
     let finalSubtotal = 0;
     let finalVoucherDiscount = 0;
+    let finalStaffDiscount = 0;
+    let finalIsStaffOrder = false;
     let finalPointsUsed = 0;
     let finalTotal = 0;
     let replayedOrder: {
@@ -290,9 +293,25 @@ export async function POST(req: Request) {
       const linkedPhone = normalizePhone(uData.linked_phone as string | undefined);
       let customerRef: FirebaseFirestore.DocumentReference | null = null;
       let customerSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      let activeStaff: { id: string; name: string; roleLabel: string } | null = null;
       if (linkedPhone && linkedPhone.length >= 9) {
         customerRef = db.collection("customers").doc(linkedPhone);
-        customerSnap = await tx.get(customerRef);
+        const [cSnap, staffSnap] = await Promise.all([
+          tx.get(customerRef),
+          tx.get(db.collection("staff").where("phone", "==", linkedPhone).limit(5)),
+        ]);
+        customerSnap = cSnap;
+        for (const sd of staffSnap.docs) {
+          const s = sd.data() || {};
+          const st = String(s.status || "active").toLowerCase();
+          if (st === "inactive" || st === "disabled" || s.active === false) continue;
+          activeStaff = {
+            id: sd.id,
+            name: String(s.name || s.username || customerName).trim(),
+            roleLabel: getStaffRoleLabel(s.role),
+          };
+          break;
+        }
       }
 
       // 4. Build active sales lookup: product_id -> variant_norm -> lowest sale_price
@@ -345,10 +364,11 @@ export async function POST(req: Request) {
       const isFreeShip = freeShipThreshold > 0 && subtotal >= freeShipThreshold;
       const shippingFee = deliveryMethod === "ship" && subtotal > 0 ? (isFreeShip ? 0 : configuredShipFee) : 0;
 
-      // 6. Validate & prepare voucher discount + ATOMIC LOCK
+      // 6. Validate & prepare voucher discount + ATOMIC LOCK (Staff 20% does NOT stack with vouchers)
       let voucherDiscount = 0;
       let lockedVoucherCode = "";
-      if (requestedVoucherCode) {
+      const staffDiscount = activeStaff ? Math.round(subtotal * STAFF_DISCOUNT_RATE) : 0;
+      if (requestedVoucherCode && !activeStaff) {
         if (!voucherSnap || !voucherSnap.exists || !voucherRef) {
           throw Object.assign(new Error("Mã voucher không tồn tại trong hệ thống."), { status: 404 });
         }
@@ -481,8 +501,8 @@ export async function POST(req: Request) {
         productUpdates.push({ ref: pSnap.ref, patch });
       }
 
-      // 8. Validate & prepare atomic points deduction
-      const afterVoucher = Math.max(0, subtotal - voucherDiscount);
+      // 8. Validate & prepare atomic points deduction (Staff orders do NOT redeem or earn points)
+      const afterDiscount = Math.max(0, subtotal - (activeStaff ? staffDiscount : voucherDiscount));
       const customerPoints =
         customerSnap && customerSnap.exists ? Number(customerSnap.data()?.points ?? 0) : null;
       const availPoints = Math.max(
@@ -491,12 +511,14 @@ export async function POST(req: Request) {
           ? customerPoints
           : Number(uData.points_balance || 0)
       );
-      const maxPoints = Math.min(availPoints, Math.floor(afterVoucher * MAX_POINTS_RATIO));
-      const pointsToDeduct = Math.min(rawPointsUsed, maxPoints);
-      const total = Math.max(0, afterVoucher - pointsToDeduct) + shippingFee;
+      const maxPoints = activeStaff ? 0 : Math.min(availPoints, Math.floor(afterDiscount * MAX_POINTS_RATIO));
+      const pointsToDeduct = activeStaff ? 0 : Math.min(rawPointsUsed, maxPoints);
+      const total = Math.max(0, afterDiscount - pointsToDeduct) + shippingFee;
 
       finalSubtotal = subtotal;
       finalVoucherDiscount = voucherDiscount;
+      finalStaffDiscount = staffDiscount;
+      finalIsStaffOrder = Boolean(activeStaff);
       finalPointsUsed = pointsToDeduct;
       finalTotal = total;
 
@@ -566,6 +588,10 @@ export async function POST(req: Request) {
         subtotal,
         voucher_code: lockedVoucherCode,
         voucher_discount: voucherDiscount,
+        is_staff_order: Boolean(activeStaff),
+        staff_discount: staffDiscount,
+        staff_name: activeStaff ? activeStaff.name : "",
+        staff_role: activeStaff ? activeStaff.roleLabel : "",
         shipping_fee: shippingFee,
         points_used: pointsToDeduct,
         points_deducted: pointsToDeduct > 0,
@@ -616,6 +642,8 @@ export async function POST(req: Request) {
       transferMemo,
       subtotal: finalSubtotal,
       voucherDiscount: finalVoucherDiscount,
+      staffDiscount: finalStaffDiscount,
+      isStaffOrder: finalIsStaffOrder,
       pointsUsed: finalPointsUsed,
       total: finalTotal,
     });

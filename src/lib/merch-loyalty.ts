@@ -153,8 +153,8 @@ export async function confirmMerchOrderPaidTransaction(
       phone.length >= 9 ? db.collection("customers").doc(phone) : null;
     const customerSnap = customerRef ? await fTx.get(customerRef) : null;
 
-    // 3. Award loyalty points & increment total_spend if not already awarded
-    const shouldAward = !order.points_awarded;
+    // 3. Award loyalty points & increment total_spend if not already awarded (Staff orders do NOT earn points)
+    const shouldAward = !order.points_awarded && order.is_staff_order !== true;
     const netPaid = Math.max(0, orderTotal - Number(order.shipping_fee || 0));
     let earnedPoints = 0;
 

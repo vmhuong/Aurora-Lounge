@@ -162,6 +162,16 @@ export function AccountClient() {
   const [regEmail, setRegEmail] = useState("");
   const [regPw, setRegPw] = useState("");
   const [regPw2, setRegPw2] = useState("");
+  const [regOtpToken, setRegOtpToken] = useState<string | null>(null);
+  const [regOtpInput, setRegOtpInput] = useState("");
+  const [regOtpErr, setRegOtpErr] = useState<string | null>(null);
+  const [regOtpCooldown, setRegOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    if (regOtpCooldown <= 0) return;
+    const t = setTimeout(() => setRegOtpCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [regOtpCooldown]);
   const [linkPhone, setLinkPhone] = useState("");
   const [otpToken, setOtpToken] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
@@ -454,14 +464,69 @@ export function AccountClient() {
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const handleRequestRegOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (regPw !== regPw2) return showToast("Mật khẩu nhập lại chưa khớp!");
+    setRegOtpErr(null);
+    if (regPw.length < 6) return setRegOtpErr("Mật khẩu phải có ít nhất 6 ký tự.");
+    if (regPw !== regPw2) return setRegOtpErr("Mật khẩu nhập lại chưa khớp!");
     setBusy(true);
     try {
-      await registerWithEmail(regName.trim(), regEmail.trim(), regPw);
+      const res = await fetch("/api/auth/register-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: regName.trim(),
+          email: regEmail.trim(),
+          password: regPw,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.otpToken) {
+        setRegOtpErr(data.error || "Không thể gửi mã OTP. Vui lòng thử lại.");
+        return;
+      }
+      setRegOtpToken(String(data.otpToken));
+      setRegOtpInput("");
+      setRegOtpCooldown(60);
+      showToast(`Đã gửi mã OTP 6 số tới ${regEmail.trim()}!`);
+    } catch {
+      setRegOtpErr("Lỗi kết nối. Vui lòng thử lại.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyRegOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegOtpErr(null);
+    const code = regOtpInput.trim();
+    if (!/^\d{6}$/.test(code)) {
+      return setRegOtpErr("Vui lòng nhập đủ 6 chữ số OTP.");
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/register-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: regName.trim(),
+          email: regEmail.trim(),
+          password: regPw,
+          otp: code,
+          otpToken: regOtpToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setRegOtpErr(data.error || "Mã OTP không đúng hoặc đã hết hạn.");
+        return;
+      }
+      showToast("Xác thực email & tạo tài khoản thành công!");
+      await loginWithEmail(regEmail.trim(), regPw);
+      setRegOtpToken(null);
+      setRegOtpInput("");
     } catch (err: unknown) {
-      showToast(formatAuthError(err, "Đăng ký thất bại. Vui lòng thử lại."));
+      setRegOtpErr(formatAuthError(err, "Không thể hoàn tất đăng ký. Vui lòng thử lại."));
     } finally {
       setBusy(false);
     }
@@ -841,8 +906,56 @@ export function AccountClient() {
                 {busy ? "Đang xử lý..." : "Đăng nhập bằng Email"}
               </button>
             </form>
+          ) : regOtpToken ? (
+            <form onSubmit={handleVerifyRegOtp} className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-sm bg-emerald-50 border border-emerald-200 text-emerald-900 leading-relaxed">
+                Đã gửi mã OTP 6 chữ số tới <strong>{regEmail}</strong>. Vui lòng kiểm tra hộp thư (kể cả mục Spam) và nhập mã để hoàn tất đăng ký.
+              </div>
+              <div>
+                <label className="font-semibold block mb-1 text-forest/80">Mã OTP xác thực Email *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={regOtpInput}
+                  onChange={(e) => setRegOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="Nhập 6 chữ số OTP..."
+                  className="w-full h-12 px-4 rounded-sm bg-stonebg border border-forest/20 font-mono text-lg tracking-[0.35em] text-center font-bold focus:outline-none focus:ring-2 focus:ring-terra"
+                />
+              </div>
+              {regOtpErr && (
+                <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-red-700 font-medium">
+                  {regOtpErr}
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={busy || regOtpInput.length !== 6}
+                className="btn-sheen w-full h-11 rounded-sm bg-forest hover:bg-terra text-stonebg text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+              >
+                {busy ? "Đang xác thực..." : "Xác nhận OTP & Tạo tài khoản"}
+              </button>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => { setRegOtpToken(null); setRegOtpErr(null); }}
+                  className="text-xs font-semibold text-forest/70 hover:text-forest cursor-pointer"
+                >
+                  ← Sửa thông tin
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || regOtpCooldown > 0}
+                  onClick={handleRequestRegOtp}
+                  className="text-xs font-semibold text-terra hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {regOtpCooldown > 0 ? `Gửi lại OTP (${regOtpCooldown}s)` : "Gửi lại mã OTP"}
+                </button>
+              </div>
+            </form>
           ) : (
-            <form onSubmit={handleRegister} className="space-y-3 text-xs">
+            <form onSubmit={handleRequestRegOtp} className="space-y-3 text-xs">
               <div>
                 <label className="font-semibold block mb-1 text-forest/80">Họ và tên</label>
                 <input
@@ -893,15 +1006,20 @@ export function AccountClient() {
                   />
                 </div>
               </div>
+              {regOtpErr && (
+                <div className="p-3 rounded-sm bg-red-50 border border-red-200 text-red-700 font-medium">
+                  {regOtpErr}
+                </div>
+              )}
               <button
                 type="submit"
                 disabled={busy}
                 className="btn-sheen w-full h-11 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
               >
-                {busy ? "Đang tạo..." : "Tạo tài khoản"}
+                {busy ? "Đang gửi OTP..." : "Gửi mã OTP xác thực Email"}
               </button>
               <p className="text-[11px] text-forest/60 leading-relaxed">
-                Hệ thống sẽ gửi email xác minh miễn phí trước khi liên kết SĐT và đặt hàng Merchandise.
+                Hệ thống gửi mã OTP 6 số tới email của bạn để xác minh ngay trước khi tạo tài khoản.
               </p>
             </form>
           )}
@@ -933,12 +1051,19 @@ export function AccountClient() {
           <div className="pointer-events-none absolute -bottom-16 -left-12 w-40 h-40 rounded-full bg-emerald-500/10 blur-3xl" />
 
           <div className="relative flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ochre/15 border border-ochre/35 text-[10.5px] font-mono uppercase tracking-[0.14em] text-ochre font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-ochre" />
-              {user.tier} · Tích {user.tierEarnRate}%
-            </span>
+            {user.isStaffMember ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/50 text-[10.5px] font-mono uppercase tracking-[0.14em] text-amber-200 font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
+                STAFF · GIẢM 20%
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ochre/15 border border-ochre/35 text-[10.5px] font-mono uppercase tracking-[0.14em] text-ochre font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-ochre" />
+                {user.tier} · Tích {user.tierEarnRate}%
+              </span>
+            )}
             <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-stonebg/40">
-              Aurora Card
+              {user.isStaffMember ? "Staff Pass" : "Aurora Card"}
             </span>
           </div>
 
@@ -954,35 +1079,65 @@ export function AccountClient() {
             </div>
           </div>
 
-          <div className="relative pt-4 border-t border-stonebg/12 space-y-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <div>
-                <div className="text-[10px] font-mono uppercase text-stonebg/55 tracking-[0.16em]">
-                  Điểm khả dụng
+          {user.isStaffMember ? (
+            <div className="relative pt-4 border-t border-stonebg/12 space-y-3">
+              <div className="p-3.5 rounded-xl bg-amber-400/10 border border-amber-300/30 space-y-1">
+                <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-200/80">
+                  Đặc quyền nhân viên nội bộ
                 </div>
-                <div className="font-grotesk font-bold text-3xl text-ochre tabular-nums leading-tight mt-0.5 flex items-baseline gap-1.5">
-                  <span>{formatVND(user.points).replace(/\s*đ$/i, "")}</span>
-                  <span className="text-xs font-medium text-ochre/75 uppercase tracking-wider">điểm</span>
+                <div className="font-grotesk font-bold text-xl text-amber-200">
+                  Giảm 20% toàn bộ hóa đơn
+                </div>
+                <p className="text-[11px] text-stonebg/70 leading-relaxed">
+                  Áp dụng tự động cho cả đơn Mer Online &amp; tại cửa hàng. Không cộng dồn voucher và không tích/dùng điểm.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-stonebg/10 text-[11px]">
+                <div>
+                  <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">SĐT Staff</div>
+                  <div className="font-mono font-semibold text-stonebg mt-0.5">
+                    {user.linkedPhone || "—"}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">Chức vụ</div>
+                  <div className="font-semibold text-amber-200 mt-0.5">
+                    {user.staffRoleLabel || "Nhân viên Aurora"}
+                  </div>
                 </div>
               </div>
-              <Coins className="w-5 h-5 text-ochre/50 shrink-0" />
             </div>
+          ) : (
+            <div className="relative pt-4 border-t border-stonebg/12 space-y-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono uppercase text-stonebg/55 tracking-[0.16em]">
+                    Điểm khả dụng
+                  </div>
+                  <div className="font-grotesk font-bold text-3xl text-ochre tabular-nums leading-tight mt-0.5 flex items-baseline gap-1.5">
+                    <span>{formatVND(user.points).replace(/\s*đ$/i, "")}</span>
+                    <span className="text-xs font-medium text-ochre/75 uppercase tracking-wider">điểm</span>
+                  </div>
+                </div>
+                <Coins className="w-5 h-5 text-ochre/50 shrink-0" />
+              </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-stonebg/10 text-[11px]">
-              <div>
-                <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">SĐT tích điểm</div>
-                <div className="font-mono font-semibold text-stonebg mt-0.5">
-                  {user.linkedPhone || "Chưa liên kết"}
+              <div className="grid grid-cols-2 gap-3 pt-3 border-t border-stonebg/10 text-[11px]">
+                <div>
+                  <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">SĐT tích điểm</div>
+                  <div className="font-mono font-semibold text-stonebg mt-0.5">
+                    {user.linkedPhone || "Chưa liên kết"}
+                  </div>
                 </div>
-              </div>
-              <div className="text-right">
-                <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">Chi tiêu tích lũy</div>
-                <div className="font-semibold text-stonebg tabular-nums mt-0.5">
-                  {formatVND(user.totalSpend)}
+                <div className="text-right">
+                  <div className="text-stonebg/50 text-[10px] uppercase tracking-wider">Chi tiêu tích lũy</div>
+                  <div className="font-semibold text-stonebg tabular-nums mt-0.5">
+                    {formatVND(user.totalSpend)}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="bg-white/90 rounded-2xl p-2 border border-forest/10 text-xs font-semibold space-y-0.5 shadow-2xs">

@@ -51,6 +51,9 @@ interface MemberInfo {
   phoneChangeCount?: number;
   savedPhone?: string;
   savedAddress?: string;
+  isStaffMember?: boolean;
+  staffRoleLabel?: string;
+  staffDiscountRate?: number;
 }
 
 function getTierFromSpend(spend: number): { label: string; earnRate: number } {
@@ -278,6 +281,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let savedAddress = "";
     let birthday: string | null = null;
     let phoneChangeCount = 0;
+    let isStaffMember = false;
+    let staffRoleLabel = "";
+    let staffDiscountRate = 0;
     if (db) {
       try {
         const userRef = doc(db, "users", fbUser.uid);
@@ -332,17 +338,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             // ignore
           }
         }
-        // Refresh live points, linkedPhone & total_spend via Admin SDK API (works seamlessly with strict Firestore rules)
+        // Refresh live points, linkedPhone, total_spend & Staff privilege via Admin SDK APIs
         try {
           const idToken = await fbUser.getIdToken();
-          const hRes = await fetch("/api/member/history", {
-            headers: { Authorization: `Bearer ${idToken}` },
-          });
-          if (hRes.ok) {
+          const [hRes, sRes] = await Promise.all([
+            fetch("/api/member/history", { headers: { Authorization: `Bearer ${idToken}` } }).catch(() => null),
+            fetch("/api/member/staff-status", { headers: { Authorization: `Bearer ${idToken}` } }).catch(() => null),
+          ]);
+          if (hRes && hRes.ok) {
             const hData = await hRes.json();
             if (hData.linkedPhone) linkedPhone = hData.linkedPhone;
             if (typeof hData.points === "number") points = hData.points;
             if (typeof hData.totalSpend === "number") totalSpend = hData.totalSpend;
+          }
+          if (sRes && sRes.ok) {
+            const sData = await sRes.json();
+            if (sData.isStaff && sData.staff) {
+              isStaffMember = true;
+              staffRoleLabel = String(sData.staff.roleLabel || "Nhân viên Aurora");
+              staffDiscountRate = Number(sData.staff.discountRate || 0.2);
+            }
           }
         } catch {
           // ignore offline fallback
@@ -373,6 +388,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       phoneChangeCount,
       savedPhone,
       savedAddress,
+      isStaffMember,
+      staffRoleLabel,
+      staffDiscountRate,
     });
   }, []);
 
