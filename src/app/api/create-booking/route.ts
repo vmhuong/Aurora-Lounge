@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { HOTLINE_DISPLAY, normalizePhone } from "@/lib/format";
-import { checkDiningTableBlocked, extractTimestampMs } from "@/lib/booking-availability";
+import {
+  checkDiningTableBlocked,
+  checkTableBookingLocked,
+  extractTimestampMs,
+} from "@/lib/booking-availability";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
@@ -143,10 +147,24 @@ export async function POST(req: Request) {
         await tx.get(lockRef);
         lockRefs.push({ tId, ref: lockRef });
 
-        // 3a. Live POS table status check (for today's bookings: dining_started_at + 3h, min now + 1h)
+        // 3a. Live POS table lock & dining status check
         const tableSnap = await tx.get(db.collection("tables").doc(tId));
         if (tableSnap.exists) {
           const tData = tableSnap.data() || {};
+          if (
+            checkTableBookingLocked(
+              tData.booking_locked,
+              tData.booking_lock_until_date,
+              date
+            )
+          ) {
+            throw Object.assign(
+              new Error(
+                `Bàn ${tId} hiện đang tạm ngưng nhận đặt trực tuyến. Vui lòng chọn bàn khác hoặc gọi hotline ${HOTLINE_DISPLAY}!`
+              ),
+              { status: 409 }
+            );
+          }
           const startedMs =
             extractTimestampMs(tData.dining_started_at) ??
             extractTimestampMs(tData.updated_at);

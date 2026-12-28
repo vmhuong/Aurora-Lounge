@@ -31,6 +31,7 @@ import {
 } from "@/lib/format";
 import {
   checkDiningTableBlocked,
+  checkTableBookingLocked,
   extractTimestampMs,
   OCCUPIED_TABLE_STATUSES,
 } from "@/lib/booking-availability";
@@ -85,7 +86,15 @@ export function BookingStudio({
   const [submitting, setSubmitting] = useState(false);
   const [liveSlots, setLiveSlots] = useState<LiveBookingSlot[]>([]);
   const [liveTables, setLiveTables] = useState<
-    Record<string, { status: string; diningStartedMs: number | null }>
+    Record<
+      string,
+      {
+        status: string;
+        diningStartedMs: number | null;
+        bookingLocked: boolean;
+        bookingLockUntilDate: string;
+      }
+    >
   >({});
   const [closedDates, setClosedDates] = useState<{ date: string; message: string }[]>([]);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
@@ -182,17 +191,27 @@ export function BookingStudio({
     return () => unsub();
   }, [date]);
 
-  // Realtime subscribe to live POS table statuses (`tables` collection)
+  // Realtime subscribe to live POS table statuses & booking locks (`tables` collection)
   useEffect(() => {
     if (!db) return;
     const unsub = onSnapshot(
       collection(db, "tables"),
       (snap) => {
-        const next: Record<string, { status: string; diningStartedMs: number | null }> = {};
+        const next: Record<
+          string,
+          {
+            status: string;
+            diningStartedMs: number | null;
+            bookingLocked: boolean;
+            bookingLockUntilDate: string;
+          }
+        > = {};
         snap.docs.forEach((docSnap) => {
           const d = docSnap.data();
           const st = String(d.status || "").trim().toLowerCase();
-          if (OCCUPIED_TABLE_STATUSES.has(st)) {
+          const isOccupied = OCCUPIED_TABLE_STATUSES.has(st);
+          const isLocked = Boolean(d.booking_locked);
+          if (isOccupied || isLocked) {
             const cleanId = String(d.tableId || docSnap.id || "").trim().toUpperCase();
             if (cleanId) {
               next[cleanId] = {
@@ -200,6 +219,8 @@ export function BookingStudio({
                 diningStartedMs:
                   extractTimestampMs(d.dining_started_at) ??
                   extractTimestampMs(d.updated_at),
+                bookingLocked: isLocked,
+                bookingLockUntilDate: String(d.booking_lock_until_date || "").trim(),
               };
             }
           }
@@ -247,12 +268,21 @@ export function BookingStudio({
   const getSpotAvailability = (
     spotId: string
   ): {
-    status: "available" | "reserved" | "pending_confirm" | "dining";
+    status: "available" | "reserved" | "pending_confirm" | "dining" | "locked";
     unlockHHMM?: string;
   } => {
     const cleanId = spotId.toUpperCase();
     const liveTable = liveTables[cleanId];
     if (liveTable) {
+      if (
+        checkTableBookingLocked(
+          liveTable.bookingLocked,
+          liveTable.bookingLockUntilDate,
+          date
+        )
+      ) {
+        return { status: "locked" };
+      }
       const diningCheck = checkDiningTableBlocked(
         liveTable.status,
         liveTable.diningStartedMs,
@@ -305,6 +335,12 @@ export function BookingStudio({
     }
     for (const sp of selectedTables) {
       const avail = getSpotAvailability(sp.id);
+      if (avail.status === "locked") {
+        showToast(
+          `Bàn ${sp.id} hiện đang tạm ngưng nhận đặt trực tuyến. Vui lòng chọn bàn khác!`
+        );
+        return;
+      }
       if (avail.status === "dining") {
         showToast(
           `Bàn ${sp.id} đang có khách phục vụ (dự kiến trống từ ${avail.unlockHHMM}). Vui lòng chọn bàn hoặc giờ khác!`
@@ -506,6 +542,8 @@ export function BookingStudio({
               const disabled = st !== "available";
               const cls = isSel
                 ? "bg-terra text-white border-white hotspot-active"
+                : st === "locked"
+                ? "bg-stone-500/90 text-white/85 border-white/60 cursor-not-allowed"
                 : st === "dining"
                 ? "bg-rose-600/90 text-white border-white cursor-not-allowed"
                 : st === "pending_confirm"
@@ -514,7 +552,9 @@ export function BookingStudio({
                 ? "bg-forest/85 text-stonebg/65 border-stonebg/40 cursor-not-allowed"
                 : "bg-white text-forest border-forest/30 hover:bg-stonebg cursor-pointer";
               const titleText =
-                st === "dining"
+                st === "locked"
+                  ? `${sp.id} · Tạm ngưng nhận đặt trực tuyến`
+                  : st === "dining"
                   ? `${sp.id} · Đang có khách (dự kiến trống từ ${avail.unlockHHMM})`
                   : st === "pending_confirm"
                   ? `${sp.id} · Chờ xác nhận (< 3h)`
@@ -548,6 +588,9 @@ export function BookingStudio({
             </span>
             <span className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-rose-600/90" /> Đang có khách
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-stone-500/90" /> Tạm khóa
             </span>
             <span className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-amber-500" /> Chờ XN (&lt; 3h)

@@ -70,6 +70,19 @@ export function checkDiningTableBlocked(
   };
 }
 
+export function checkTableBookingLocked(
+  bookingLocked: unknown,
+  bookingLockUntilDate: unknown,
+  bookingDate: string
+): boolean {
+  if (!bookingLocked) return false;
+  const untilDate = String(bookingLockUntilDate || "").trim();
+  if (!untilDate) return true; // Locked indefinitely until manually unlocked
+  const cleanDate = String(bookingDate || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return true;
+  return cleanDate <= untilDate;
+}
+
 export function extractTimestampMs(val: unknown): number | null {
   if (!val) return null;
   if (typeof val === "number" && Number.isFinite(val)) return val;
