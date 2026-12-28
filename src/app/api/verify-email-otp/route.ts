@@ -191,6 +191,31 @@ export async function POST(req: Request) {
       );
     }
 
+    // 4b. Gỡ liên kết email/uid khỏi hồ sơ customers/{existingPhone} cũ (giữ nguyên điểm & lịch sử SĐT cũ)
+    if (isChange && existingPhone && existingPhone !== phone) {
+      try {
+        const oldCustRef = db.collection("customers").doc(existingPhone);
+        const oldCustSnap = await oldCustRef.get();
+        if (oldCustSnap.exists) {
+          const oldData = oldCustSnap.data() || {};
+          const oldUid = String(oldData.linked_uid || "");
+          const oldEmail = String(oldData.linked_email || "").trim().toLowerCase();
+          if (oldUid === decoded.uid || oldEmail === email) {
+            await oldCustRef.set(
+              {
+                linked_uid: FieldValue.delete(),
+                linked_email: FieldValue.delete(),
+                updated_at: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
+        }
+      } catch (unlinkErr) {
+        console.warn("[verify-email-otp] Failed to unlink old customer phone:", unlinkErr);
+      }
+    }
+
     // 5. Tự động liên kết / đổi SĐT ngay lập tức (không cần Admin duyệt)
     const patch: Record<string, unknown> = {
       linked_phone: phone,
