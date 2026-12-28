@@ -625,6 +625,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetPassword = useCallback(
     async (email: string) => {
+      // Primary: branded Aurora email via server API pointing to custom /auth/action UI
+      try {
+        const res = await fetch("/api/auth/send-password-reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.ok) {
+          showToast("Đã gửi email đặt lại mật khẩu! Vui lòng kiểm tra hộp thư (kể cả Spam).");
+          return;
+        }
+        if (res.status === 429 || res.status === 400) {
+          throw new Error(data?.error || "Không thể gửi yêu cầu lúc này.");
+        }
+      } catch (apiErr) {
+        if (apiErr instanceof Error && !apiErr.message.includes("fetch")) {
+          throw apiErr;
+        }
+      }
+
+      // Fallback: Firebase default reset email
       if (!auth) return;
       const continueUrl =
         typeof window !== "undefined" ? `${window.location.origin}/tai-khoan` : undefined;
