@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
-import { normalizePhone } from "@/lib/format";
+import { HOTLINE_DISPLAY, normalizePhone } from "@/lib/format";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
@@ -9,6 +9,7 @@ export const runtime = "nodejs";
 
 const ACTIVE_STATUSES = new Set(["pending_confirm", "reserved", "checked_in"]);
 const MIN_GAP_MINUTES = 180; // 3 hours
+const MAX_TABLES_PER_BOOKING = 2;
 
 function extractTimeHHMM(rawTime: unknown, rawReservedAt?: unknown): string {
   const s = String(rawTime || "").trim();
@@ -29,7 +30,22 @@ function toMinutes(hhmm: string): number {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const tableId = String(body.table_id || "").trim().toUpperCase();
+    const rawTableIds: string[] = Array.isArray(body.table_ids)
+      ? body.table_ids.map((x: unknown) => String(x || "").trim().toUpperCase()).filter(Boolean)
+      : body.table_id
+      ? [String(body.table_id).trim().toUpperCase()].filter(Boolean)
+      : [];
+    const tableIds = Array.from(new Set(rawTableIds));
+
+    if (tableIds.length > MAX_TABLES_PER_BOOKING) {
+      return NextResponse.json(
+        {
+          error: `Đặt từ 3 bàn trở lên vui lòng gọi hotline ${HOTLINE_DISPLAY} để được hỗ trợ ghép bàn đẹp nhất!`,
+        },
+        { status: 400 }
+      );
+    }
+
     const zone = String(body.zone || "A").trim().toUpperCase();
     const date = String(body.booking_date || "").trim();
     const time = String(body.booking_time || "").trim().slice(0, 5);
@@ -70,7 +86,8 @@ export async function POST(req: Request) {
     const { adminDb: db } = await getAdminServices();
     const code = `BK-${Math.floor(1000 + Math.random() * 9000)}`;
     const reqMins = toMinutes(time);
-    const newBookingRef = db.collection("bookings").doc();
+    const targetTables = tableIds.length > 0 ? tableIds : [""];
+    const bookingRefs = targetTables.map(() => db.collection("bookings").doc());
 
     await db.runTransaction(async (tx) => {
       // 0. Check closed dates configured in settings/booking_config
@@ -101,28 +118,33 @@ export async function POST(req: Request) {
         );
       }
 
-      // 2. Check max 2 pending_confirm bookings per phone
+      // 2. Check max 2 pending_confirm booking requests per phone (grouped by booking_code)
       const pendingQuery = db
         .collection("bookings")
         .where("customer_phone", "==", cleanPhone)
         .where("status", "==", "pending_confirm");
       const pendingSnap = await tx.get(pendingQuery);
-      if (pendingSnap.size >= 2) {
+      const pendingCodes = new Set(
+        pendingSnap.docs.map((d) => String(d.data()?.booking_code || d.id))
+      );
+      if (pendingCodes.size >= 2) {
         throw Object.assign(
           new Error("SĐT này đang có 2 yêu cầu chờ xác nhận. Vui lòng đợi quán gọi lại hoặc liên hệ hotline."),
           { status: 429 }
         );
       }
 
-      // 3. Atomic table slot lock + 3h gap check
-      if (tableId) {
-        const lockRef = db.collection("booking_locks").doc(`${tableId}_${date}`);
+      // 3. Atomic table slot lock + 3h gap check for ALL selected tables (reads before writes)
+      const lockRefs: { tId: string; ref: FirebaseFirestore.DocumentReference }[] = [];
+      for (const tId of tableIds) {
+        const lockRef = db.collection("booking_locks").doc(`${tId}_${date}`);
         await tx.get(lockRef);
+        lockRefs.push({ tId, ref: lockRef });
 
         const sameDateQuery = db
           .collection("bookings")
           .where("booking_date", "==", date)
-          .where("table_id", "==", tableId);
+          .where("table_id", "==", tId);
         const sameDateSnap = await tx.get(sameDateQuery);
 
         for (const docSnap of sameDateSnap.docs) {
@@ -135,69 +157,82 @@ export async function POST(req: Request) {
           if (diff < MIN_GAP_MINUTES) {
             const label = st === "pending_confirm" ? "chờ xác nhận" : "đã được đặt";
             throw Object.assign(
-              new Error(`Bàn ${tableId} vừa ${label} lúc ${bTime} (giãn cách tối thiểu 3 tiếng). Vui lòng chọn bàn hoặc khung giờ khác!`),
+              new Error(`Bàn ${tId} vừa ${label} lúc ${bTime} (giãn cách tối thiểu 3 tiếng). Vui lòng chọn bàn hoặc khung giờ khác!`),
               { status: 409 }
             );
           }
         }
+      }
 
+      // 4. Write locks, bookings, and PII-free public slots atomically
+      const safeZone = zone === "B" || zone === "C" ? zone : "A";
+      lockRefs.forEach(({ tId, ref }, idx) => {
         tx.set(
-          lockRef,
+          ref,
           {
-            table_id: tableId,
+            table_id: tId,
             booking_date: date,
-            last_booking_id: newBookingRef.id,
+            last_booking_id: bookingRefs[idx].id,
             updated_at: FieldValue.serverTimestamp(),
           },
           { merge: true }
         );
-      }
-
-      // 4. Write booking atomically + PII-free public slot in booking_slots
-      const safeZone = zone === "B" || zone === "C" ? zone : "A";
-      tx.set(newBookingRef, {
-        booking_code: code,
-        source: "web2",
-        user_uid: userUid,
-        table_id: tableId,
-        zone: safeZone,
-        customer_name: customerName,
-        customer_phone: cleanPhone,
-        customer_email: customerEmail,
-        guests,
-        guest_count: guests,
-        booking_date: date,
-        booking_time: time,
-        reserved_at: `${date} ${time}`,
-        occasions,
-        note,
-        status: "pending_confirm",
-        created_at: FieldValue.serverTimestamp(),
-        updated_at: FieldValue.serverTimestamp(),
       });
 
-      tx.set(db.collection("booking_slots").doc(newBookingRef.id), {
-        table_id: tableId,
-        zone: safeZone,
-        booking_date: date,
-        booking_time: time,
-        reserved_at: `${date} ${time}`,
-        status: "pending_confirm",
-        updated_at: FieldValue.serverTimestamp(),
+      targetTables.forEach((tId, idx) => {
+        const ref = bookingRefs[idx];
+        tx.set(ref, {
+          booking_code: code,
+          source: "web2",
+          user_uid: userUid,
+          table_id: tId,
+          table_group: tableIds,
+          zone: safeZone,
+          customer_name: customerName,
+          customer_phone: cleanPhone,
+          customer_email: customerEmail,
+          guests,
+          guest_count: guests,
+          booking_date: date,
+          booking_time: time,
+          reserved_at: `${date} ${time}`,
+          occasions,
+          note,
+          status: "pending_confirm",
+          created_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        });
+
+        tx.set(db.collection("booking_slots").doc(ref.id), {
+          table_id: tId,
+          zone: safeZone,
+          booking_date: date,
+          booking_time: time,
+          reserved_at: `${date} ${time}`,
+          status: "pending_confirm",
+          updated_at: FieldValue.serverTimestamp(),
+        });
       });
     });
+
+    const tableSummary =
+      tableIds.length > 0
+        ? `Bàn ${tableIds.map(escapeTelegramHtml).join(", ")}`
+        : "Nhờ quán xếp";
 
     await sendTelegramAlert(
       `📅 <b>Yêu cầu đặt bàn mới #${escapeTelegramHtml(code)}</b>\n` +
         `• Khách: ${escapeTelegramHtml(customerName)} (${escapeTelegramHtml(cleanPhone)})\n` +
         `• Thời gian: <b>${escapeTelegramHtml(time)} · ${escapeTelegramHtml(date)}</b> (${guests} khách)\n` +
-        `• Bàn: ${tableId ? `Bàn ${escapeTelegramHtml(tableId)}` : "Nhờ quán xếp"}`
+        `• Bàn: ${tableSummary}`
     );
 
     return NextResponse.json({
       ok: true,
-      id: newBookingRef.id,
+      id: bookingRefs[0].id,
+      ids: bookingRefs.map((r) => r.id),
       booking_code: code,
+      table_ids: tableIds,
     });
   } catch (err: unknown) {
     const status =

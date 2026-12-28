@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar, Lock, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import {
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Lock,
+  MapPin,
+  Phone,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import {
   collection,
   doc,
@@ -11,7 +23,12 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useFloorplans } from "@/lib/useFloorplans";
-import { formatEventDate, normalizePhone } from "@/lib/format";
+import {
+  formatEventDate,
+  HOTLINE_DISPLAY,
+  HOTLINE_NUMBER,
+  normalizePhone,
+} from "@/lib/format";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 import { useApp } from "./AppProvider";
 
@@ -37,9 +54,10 @@ export function BookingStudio({
   const { showToast, user } = useApp();
   const zones = useFloorplans();
   const [zoneKey, setZoneKey] = useState<ZoneKey>(initialZone);
-  const [selected, setSelected] = useState<TableSpot | null>(() => {
-    if (!initialSpotId) return null;
-    return zones[initialZone].spots.find((s) => s.id === initialSpotId) || null;
+  const [selectedTables, setSelectedTables] = useState<TableSpot[]>(() => {
+    if (!initialSpotId) return [];
+    const found = zones[initialZone].spots.find((s) => s.id === initialSpotId);
+    return found ? [found] : [];
   });
   const [date, setDate] = useState(() =>
     initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
@@ -101,8 +119,12 @@ export function BookingStudio({
   }, [turnstileSiteKey]);
   const [result, setResult] = useState<{
     code: string;
-    table: string;
+    tables: string[];
+    zoneName: string;
+    date: string;
     time: string;
+    guests: number;
+    customerName: string;
     occ: string;
   } | null>(null);
 
@@ -197,6 +219,21 @@ export function BookingStudio({
     return "available";
   };
 
+  const handleSpotClick = (sp: TableSpot) => {
+    const exists = selectedTables.some((x) => x.id === sp.id);
+    if (exists) {
+      setSelectedTables((prev) => prev.filter((x) => x.id !== sp.id));
+      return;
+    }
+    if (selectedTables.length >= 2) {
+      showToast(
+        `Đặt từ 3 bàn trở lên vui lòng gọi hotline ${HOTLINE_DISPLAY} để được hỗ trợ ghép bàn đẹp nhất!`
+      );
+      return;
+    }
+    setSelectedTables((prev) => [...prev, sp]);
+  };
+
   const toggleOccasion = (val: string) => {
     setOccasions((prev) =>
       prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]
@@ -210,9 +247,11 @@ export function BookingStudio({
       showToast(closedMessage);
       return;
     }
-    if (selected && getSpotStatus(selected.id) !== "available") {
-      showToast(`Bàn ${selected.id} đang có lịch khác trong vòng 3 tiếng!`);
-      return;
+    for (const sp of selectedTables) {
+      if (getSpotStatus(sp.id) !== "available") {
+        showToast(`Bàn ${sp.id} đang có lịch khác trong vòng 3 tiếng!`);
+        return;
+      }
     }
 
     const cleanPhone = normalizePhone(phone);
@@ -240,14 +279,15 @@ export function BookingStudio({
     }
 
     setSubmitting(true);
-    const tableLabel = selected ? `Bàn ${selected.id}` : "Nhờ quán xếp bàn";
+    const chosenIds = selectedTables.map((sp) => sp.id);
 
     try {
       const resp = await fetch("/api/create-booking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          table_id: selected ? selected.id : "",
+          table_id: chosenIds[0] || "",
+          table_ids: chosenIds,
           zone: zoneKey,
           customer_name: name.trim(),
           customer_phone: cleanPhone,
@@ -263,7 +303,7 @@ export function BookingStudio({
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
         showToast(data.error || "Không thể gửi đặt bàn. Vui lòng thử lại.");
-        if (resp.status === 409) setSelected(null);
+        if (resp.status === 409) setSelectedTables([]);
         return;
       }
       const code = String(data.booking_code || "BK-0000");
@@ -272,9 +312,17 @@ export function BookingStudio({
       } catch {
         // ignore storage errors
       }
-      setResult({ code, table: tableLabel, time: `${date} ${time}`, occ: occasions.join(", ") });
-      showToast(`Đã gửi yêu cầu đặt bàn ${code}!`);
-      setSelected(null);
+      setResult({
+        code,
+        tables: chosenIds,
+        zoneName: zone.name,
+        date,
+        time,
+        guests: Number(guests) || 2,
+        customerName: name.trim(),
+        occ: occasions.join(", "),
+      });
+      setSelectedTables([]);
       setTurnstileToken("");
     } catch (err) {
       console.error("Booking error:", err);
@@ -295,7 +343,7 @@ export function BookingStudio({
               <strong className="text-ochre">{eventBanner}</strong> · Đã chọn sẵn{" "}
               <strong>{zones[zoneKey].tabLabel}</strong> ·{" "}
               <strong>{formatEventDate(date)}</strong> lúc{" "}
-              <strong>{time}</strong>. Bạn chỉ cần bấm chấm xanh chọn bàn trống!
+              <strong>{time}</strong>. Bạn chỉ cần bấm chấm trắng chọn bàn trống (tối đa 2 bàn)!
             </div>
           </div>
           <button
@@ -327,7 +375,7 @@ export function BookingStudio({
                 type="button"
                 onClick={() => {
                   setZoneKey(k);
-                  setSelected(null);
+                  setSelectedTables([]);
                 }}
                 className={`h-9 px-4 rounded-sm text-xs font-semibold cursor-pointer transition ${
                   zoneKey === k ? "bg-forest text-stonebg" : "text-forest/70 hover:text-forest"
@@ -390,7 +438,7 @@ export function BookingStudio({
           <div className="absolute inset-0">
             {zone.spots.map((sp) => {
               const st = getSpotStatus(sp.id);
-              const isSel = selected?.id === sp.id;
+              const isSel = selectedTables.some((x) => x.id === sp.id);
               const disabled = st !== "available";
               const cls = isSel
                 ? "bg-terra text-white border-white hotspot-active"
@@ -398,12 +446,14 @@ export function BookingStudio({
                 ? "bg-amber-500 text-white border-white cursor-not-allowed"
                 : st === "reserved"
                 ? "bg-forest/85 text-stonebg/65 border-stonebg/40 cursor-not-allowed"
-                : "bg-emerald-600 text-white border-white cursor-pointer";
+                : "bg-white text-forest border-forest/30 hover:bg-stonebg cursor-pointer";
               const titleText =
                 st === "pending_confirm"
                   ? `${sp.id} · Chờ xác nhận (< 3h)`
                   : st === "reserved"
                   ? `${sp.id} · Đã đặt (< 3h)`
+                  : isSel
+                  ? `${sp.id} · Bấm lại để bỏ chọn`
                   : `${sp.id} · ${sp.cap} · ${sp.note}`;
               return (
                 <button
@@ -411,7 +461,7 @@ export function BookingStudio({
                   type="button"
                   disabled={disabled}
                   title={titleText}
-                  onClick={() => setSelected(sp)}
+                  onClick={() => handleSpotClick(sp)}
                   style={{ left: `${sp.x}%`, top: `${sp.y}%` }}
                   className={`hotspot h-8 min-w-[36px] px-2.5 rounded-full border-2 text-[11px] font-grotesk font-bold shadow-lg ${cls}`}
                 >
@@ -426,7 +476,7 @@ export function BookingStudio({
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-forest/70 font-medium">
           <div className="flex flex-wrap items-center gap-5">
             <span className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-emerald-600" /> Trống
+              <span className="w-3 h-3 rounded-full bg-white border border-forest/40" /> Trống
             </span>
             <span className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-amber-500" /> Chờ XN (&lt; 3h)
@@ -444,17 +494,61 @@ export function BookingStudio({
 
       <div className="lg:col-span-4 bg-white/85 backdrop-blur rounded-md p-6 md:p-7 border border-forest/10 shadow-lg space-y-4">
         <div className="pb-4 border-b border-forest/10">
-          <div className="text-[10px] font-mono uppercase tracking-widest text-terra">
-            Bàn đang chọn
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-widest text-terra">
+              Bàn đang chọn
+            </span>
+            <span className="text-[10.5px] font-medium text-forest/55">
+              Tối đa 2 bàn
+            </span>
           </div>
           <div className="font-grotesk font-bold text-2xl mt-0.5">
-            {selected ? `Bàn ${selected.id}` : "Chưa chọn bàn"}
+            {selectedTables.length > 0
+              ? selectedTables.map((t) => `Bàn ${t.id}`).join(" + ")
+              : "Chưa chọn bàn"}
           </div>
-          <div className="text-xs text-forest/65 mt-0.5">
-            {selected
-              ? `${zone.name} · ${selected.cap} · ${selected.note}`
-              : "Bấm chấm xanh trên ảnh hoặc nhờ quán xếp bàn."}
-          </div>
+          {selectedTables.length > 0 ? (
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {selectedTables.map((sp) => (
+                  <span
+                    key={sp.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-terra/10 text-terra border border-terra/25 text-[11px] font-semibold"
+                  >
+                    <span>
+                      {sp.id} · {sp.cap}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedTables((prev) => prev.filter((x) => x.id !== sp.id))
+                      }
+                      className="hover:text-forest cursor-pointer"
+                      aria-label={`Bỏ chọn bàn ${sp.id}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="text-xs text-forest/65">{zone.name}</div>
+              {selectedTables.length >= 2 && (
+                <div className="flex items-center justify-between gap-2 rounded-sm bg-ochre/15 border border-ochre/35 px-3 py-2 text-[11px] text-forest">
+                  <span>Cần đặt từ 3 bàn trở lên?</span>
+                  <a
+                    href={`tel:${HOTLINE_NUMBER}`}
+                    className="inline-flex items-center gap-1 font-semibold text-terra hover:underline shrink-0"
+                  >
+                    <Phone className="w-3 h-3" /> {HOTLINE_DISPLAY}
+                  </a>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-xs text-forest/65 mt-0.5">
+              Bấm chấm trắng trên ảnh (tối đa 2 bàn) hoặc nhờ quán xếp bàn.
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-3 text-xs">
@@ -466,7 +560,7 @@ export function BookingStudio({
               value={date}
               onChange={(e) => {
                 setDate(e.target.value);
-                setSelected(null);
+                setSelectedTables([]);
               }}
               className="w-full h-10 px-3 rounded-sm bg-stonebg border border-forest/15"
             />
@@ -478,7 +572,7 @@ export function BookingStudio({
               value={time}
               onChange={(e) => {
                 setTime(e.target.value);
-                setSelected(null);
+                setSelectedTables([]);
               }}
               className="w-full h-10 px-3 rounded-sm bg-stonebg border border-forest/15"
             />
@@ -584,18 +678,101 @@ export function BookingStudio({
               : "Gửi yêu cầu xác nhận"}
           </button>
         </form>
+      </div>
+      </div>
 
-        {result && (
-          <div className="p-3.5 rounded-sm bg-forest text-stonebg text-xs space-y-1">
-            <div className="font-semibold">{result.code} · Chờ quán gọi xác nhận</div>
-            <div>
-              {result.table} · {result.time}
+      {result && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest/60 backdrop-blur-sm"
+          onClick={() => setResult(null)}
+        >
+          <div
+            className="max-w-md w-full bg-white rounded-md shadow-2xl border border-forest/10 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 pt-7 pb-5 text-center space-y-2.5">
+              <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-7 h-7" />
+              </div>
+              <h2 className="font-grotesk font-bold text-xl text-forest">
+                Đã gửi yêu cầu đặt bàn thành công!
+              </h2>
+              <p className="text-xs text-forest/65 leading-relaxed max-w-xs mx-auto">
+                Nhân viên Aurora sẽ liên hệ xác nhận trong ít phút. Bạn có thể theo dõi trạng thái ngay trong mục Tài khoản.
+              </p>
             </div>
-            {result.occ && <div>Dịp: {result.occ}</div>}
+
+            <div className="px-6 pb-5">
+              <div className="rounded-sm bg-stonebg border border-forest/10 p-4 space-y-2.5 text-xs text-forest">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-forest/60 shrink-0">
+                    <MapPin className="w-3.5 h-3.5 text-terra" /> Vị trí
+                  </span>
+                  <span className="font-semibold text-right">
+                    {result.tables.length > 0
+                      ? `Bàn ${result.tables.join(", ")}`
+                      : "Nhờ quán xếp bàn"}
+                    <span className="block text-[11px] font-normal text-forest/60">
+                      {result.zoneName}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-forest/60 shrink-0">
+                    <Clock className="w-3.5 h-3.5 text-terra" /> Thời gian
+                  </span>
+                  <span className="font-semibold">
+                    {result.time} · {formatEventDate(result.date)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-forest/60 shrink-0">
+                    <Users className="w-3.5 h-3.5 text-terra" /> Khách
+                  </span>
+                  <span className="font-semibold">
+                    {result.guests} khách · {result.customerName}
+                  </span>
+                </div>
+
+                {result.occ && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-forest/60 shrink-0">
+                      <Sparkles className="w-3.5 h-3.5 text-terra" /> Dịp đặc biệt
+                    </span>
+                    <span className="font-semibold">{result.occ}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-forest/10 flex items-center justify-between gap-3 text-[11px] text-forest/55">
+                  <span>Mã tham chiếu</span>
+                  <span className="font-mono font-semibold text-forest/75">
+                    {result.code}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 pb-6 flex items-center gap-2.5">
+              <Link
+                href="/tai-khoan"
+                onClick={() => setResult(null)}
+                className="flex-1 h-10 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold flex items-center justify-center transition"
+              >
+                Xem lịch đặt của tôi
+              </Link>
+              <button
+                type="button"
+                onClick={() => setResult(null)}
+                className="h-10 px-5 rounded-sm border border-forest/20 text-forest hover:bg-stonebg text-xs font-semibold cursor-pointer transition"
+              >
+                Đóng
+              </button>
+            </div>
           </div>
-        )}
-      </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
