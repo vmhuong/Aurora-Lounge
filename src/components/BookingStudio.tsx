@@ -29,6 +29,11 @@ import {
   HOTLINE_NUMBER,
   normalizePhone,
 } from "@/lib/format";
+import {
+  checkDiningTableBlocked,
+  extractTimestampMs,
+  OCCUPIED_TABLE_STATUSES,
+} from "@/lib/booking-availability";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 import { useApp } from "./AppProvider";
 
@@ -79,6 +84,9 @@ export function BookingStudio({
   const [turnstileToken, setTurnstileToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [liveSlots, setLiveSlots] = useState<LiveBookingSlot[]>([]);
+  const [liveTables, setLiveTables] = useState<
+    Record<string, { status: string; diningStartedMs: number | null }>
+  >({});
   const [closedDates, setClosedDates] = useState<{ date: string; message: string }[]>([]);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
@@ -174,6 +182,35 @@ export function BookingStudio({
     return () => unsub();
   }, [date]);
 
+  // Realtime subscribe to live POS table statuses (`tables` collection)
+  useEffect(() => {
+    if (!db) return;
+    const unsub = onSnapshot(
+      collection(db, "tables"),
+      (snap) => {
+        const next: Record<string, { status: string; diningStartedMs: number | null }> = {};
+        snap.docs.forEach((docSnap) => {
+          const d = docSnap.data();
+          const st = String(d.status || "").trim().toLowerCase();
+          if (OCCUPIED_TABLE_STATUSES.has(st)) {
+            const cleanId = String(d.tableId || docSnap.id || "").trim().toUpperCase();
+            if (cleanId) {
+              next[cleanId] = {
+                status: st,
+                diningStartedMs:
+                  extractTimestampMs(d.dining_started_at) ??
+                  extractTimestampMs(d.updated_at),
+              };
+            }
+          }
+        });
+        setLiveTables(next);
+      },
+      (err) => console.warn("tables onSnapshot error:", err)
+    );
+    return () => unsub();
+  }, []);
+
   // Realtime subscribe to closed dates & custom message (settings/booking_config)
   useEffect(() => {
     if (!db) return;
@@ -207,16 +244,35 @@ export function BookingStudio({
   const [h, m] = time.split(":").map(Number);
   const reqMins = (h || 0) * 60 + (m || 0);
 
-  const getSpotStatus = (spotId: string): "available" | "reserved" | "pending_confirm" => {
+  const getSpotAvailability = (
+    spotId: string
+  ): {
+    status: "available" | "reserved" | "pending_confirm" | "dining";
+    unlockHHMM?: string;
+  } => {
     const cleanId = spotId.toUpperCase();
+    const liveTable = liveTables[cleanId];
+    if (liveTable) {
+      const diningCheck = checkDiningTableBlocked(
+        liveTable.status,
+        liveTable.diningStartedMs,
+        date,
+        time
+      );
+      if (diningCheck.blocked) {
+        return { status: "dining", unlockHHMM: diningCheck.unlockHHMM };
+      }
+    }
     for (const slot of liveSlots) {
       if (slot.tableId !== cleanId) continue;
       const [rh, rm] = slot.time.split(":").map(Number);
       if (Math.abs(reqMins - ((rh || 0) * 60 + (rm || 0))) < 180) {
-        return slot.status === "pending_confirm" ? "pending_confirm" : "reserved";
+        return {
+          status: slot.status === "pending_confirm" ? "pending_confirm" : "reserved",
+        };
       }
     }
-    return "available";
+    return { status: "available" };
   };
 
   const handleSpotClick = (sp: TableSpot) => {
@@ -248,7 +304,14 @@ export function BookingStudio({
       return;
     }
     for (const sp of selectedTables) {
-      if (getSpotStatus(sp.id) !== "available") {
+      const avail = getSpotAvailability(sp.id);
+      if (avail.status === "dining") {
+        showToast(
+          `Bàn ${sp.id} đang có khách phục vụ (dự kiến trống từ ${avail.unlockHHMM}). Vui lòng chọn bàn hoặc giờ khác!`
+        );
+        return;
+      }
+      if (avail.status !== "available") {
         showToast(`Bàn ${sp.id} đang có lịch khác trong vòng 3 tiếng!`);
         return;
       }
@@ -437,18 +500,23 @@ export function BookingStudio({
           ) : (
           <div className="absolute inset-0">
             {zone.spots.map((sp) => {
-              const st = getSpotStatus(sp.id);
+              const avail = getSpotAvailability(sp.id);
+              const st = avail.status;
               const isSel = selectedTables.some((x) => x.id === sp.id);
               const disabled = st !== "available";
               const cls = isSel
                 ? "bg-terra text-white border-white hotspot-active"
+                : st === "dining"
+                ? "bg-rose-600/90 text-white border-white cursor-not-allowed"
                 : st === "pending_confirm"
                 ? "bg-amber-500 text-white border-white cursor-not-allowed"
                 : st === "reserved"
                 ? "bg-forest/85 text-stonebg/65 border-stonebg/40 cursor-not-allowed"
                 : "bg-white text-forest border-forest/30 hover:bg-stonebg cursor-pointer";
               const titleText =
-                st === "pending_confirm"
+                st === "dining"
+                  ? `${sp.id} · Đang có khách (dự kiến trống từ ${avail.unlockHHMM})`
+                  : st === "pending_confirm"
                   ? `${sp.id} · Chờ xác nhận (< 3h)`
                   : st === "reserved"
                   ? `${sp.id} · Đã đặt (< 3h)`
@@ -474,9 +542,12 @@ export function BookingStudio({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-forest/70 font-medium">
-          <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-wrap items-center gap-4">
             <span className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-white border border-forest/40" /> Trống
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-rose-600/90" /> Đang có khách
             </span>
             <span className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-amber-500" /> Chờ XN (&lt; 3h)
@@ -488,7 +559,7 @@ export function BookingStudio({
               <span className="w-3 h-3 rounded-full bg-terra" /> Đang chọn
             </span>
           </div>
-          <span>Đồng bộ realtime từ hệ thống đặt bàn quán</span>
+          <span>Đồng bộ realtime từ sơ đồ bàn &amp; lịch đặt quán</span>
         </div>
       </div>
 

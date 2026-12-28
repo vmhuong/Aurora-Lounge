@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { HOTLINE_DISPLAY, normalizePhone } from "@/lib/format";
+import { checkDiningTableBlocked, extractTimestampMs } from "@/lib/booking-availability";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
@@ -134,12 +135,37 @@ export async function POST(req: Request) {
         );
       }
 
-      // 3. Atomic table slot lock + 3h gap check for ALL selected tables (reads before writes)
+      // 3. Atomic table slot lock + live dining check + 3h gap check for ALL selected tables (reads before writes)
       const lockRefs: { tId: string; ref: FirebaseFirestore.DocumentReference }[] = [];
+      const nowMs = Date.now();
       for (const tId of tableIds) {
         const lockRef = db.collection("booking_locks").doc(`${tId}_${date}`);
         await tx.get(lockRef);
         lockRefs.push({ tId, ref: lockRef });
+
+        // 3a. Live POS table status check (for today's bookings: dining_started_at + 3h, min now + 1h)
+        const tableSnap = await tx.get(db.collection("tables").doc(tId));
+        if (tableSnap.exists) {
+          const tData = tableSnap.data() || {};
+          const startedMs =
+            extractTimestampMs(tData.dining_started_at) ??
+            extractTimestampMs(tData.updated_at);
+          const diningCheck = checkDiningTableBlocked(
+            String(tData.status || ""),
+            startedMs,
+            date,
+            time,
+            nowMs
+          );
+          if (diningCheck.blocked) {
+            throw Object.assign(
+              new Error(
+                `Bàn ${tId} hiện đang có khách phục vụ (dự kiến trống từ ${diningCheck.unlockHHMM}). Vui lòng chọn bàn hoặc khung giờ khác!`
+              ),
+              { status: 409 }
+            );
+          }
+        }
 
         const sameDateQuery = db
           .collection("bookings")

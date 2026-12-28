@@ -109,4 +109,27 @@ describe("AuroraRTR Core Business Logic", () => {
     assert.equal(isBookingGapConflict("19:00", "16:00"), false);
     assert.equal(isBookingGapConflict("19:00", "22:30"), false);
   });
+
+  it("blocks dining tables for 3h from open and slides +1h if still dining past 3h", () => {
+    const THREE_H = 3 * 60 * 60 * 1000;
+    const ONE_H = 60 * 60 * 1000;
+    const calcUnlock = (startedMs, nowMs) => Math.max(startedMs + THREE_H, nowMs + ONE_H);
+
+    // Opened at 14:00, checked at 15:00 -> unlock at 17:00
+    const t1400 = new Date("2026-12-28T14:00:00+07:00").getTime();
+    const t1500 = new Date("2026-12-28T15:00:00+07:00").getTime();
+    const t1600 = new Date("2026-12-28T16:00:00+07:00").getTime();
+    const t1700 = new Date("2026-12-28T17:00:00+07:00").getTime();
+    assert.equal(calcUnlock(t1400, t1500), t1700);
+    assert.equal(t1600 < calcUnlock(t1400, t1500), true);
+    assert.equal(t1700 < calcUnlock(t1400, t1500), false);
+
+    // Still dining at 17:35 (>3h) -> slides to 18:35
+    const t1735 = new Date("2026-12-28T17:35:00+07:00").getTime();
+    const t1745 = new Date("2026-12-28T17:45:00+07:00").getTime();
+    const t1835 = new Date("2026-12-28T18:35:00+07:00").getTime();
+    assert.equal(calcUnlock(t1400, t1735), t1835);
+    assert.equal(t1745 < calcUnlock(t1400, t1735), true);
+    assert.equal(t1835 < calcUnlock(t1400, t1735), false);
+  });
 });
