@@ -190,15 +190,24 @@ export async function POST(req: Request) {
     const lowStockAlerts: string[] = [];
 
     await db.runTransaction(async (tx) => {
-      // 1. Read all product docs + active merch_sales campaigns + low-stock threshold
-      const [productSnaps, salesSnap, invCfgSnap] = await Promise.all([
+      // 1. Read all product docs + active merch_sales campaigns + low-stock & shipping config
+      const [productSnaps, salesSnap, invCfgSnap, shipCfgSnap] = await Promise.all([
         Promise.all(productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))),
         tx.get(db.collection("merch_sales").where("active", "==", true)),
         tx.get(db.collection("settings").doc("merch_inventory")),
+        tx.get(db.collection("settings").doc("merch_shipping")),
       ]);
       const lowStockThreshold = Math.max(
         1,
         Number(invCfgSnap.exists ? invCfgSnap.data()?.low_stock_threshold ?? 10 : 10)
+      );
+      const freeShipThreshold = Math.max(
+        0,
+        Number(shipCfgSnap.exists ? shipCfgSnap.data()?.free_ship_threshold ?? 0 : 0)
+      );
+      const configuredShipFee = Math.max(
+        0,
+        Number(shipCfgSnap.exists ? shipCfgSnap.data()?.default_shipping_fee ?? SHIPPING_FEE : SHIPPING_FEE)
       );
 
       // 2. Read voucher doc (if applied) — checks compact code doc ID first
@@ -278,7 +287,8 @@ export async function POST(req: Request) {
       }
 
       const subtotal = cleanItems.reduce((sum, it) => sum + it.price * it.qty, 0);
-      const shippingFee = deliveryMethod === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
+      const isFreeShip = freeShipThreshold > 0 && subtotal >= freeShipThreshold;
+      const shippingFee = deliveryMethod === "ship" && subtotal > 0 ? (isFreeShip ? 0 : configuredShipFee) : 0;
 
       // 6. Validate & prepare voucher discount + ATOMIC LOCK
       let voucherDiscount = 0;

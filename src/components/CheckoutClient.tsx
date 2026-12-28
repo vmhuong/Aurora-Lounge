@@ -62,12 +62,30 @@ export function CheckoutClient() {
     return Math.min(subtotal, Math.max(0, appliedVoucher.value));
   })();
 
+  const [freeShipThreshold, setFreeShipThreshold] = useState(0);
+  const [baseShippingFee, setBaseShippingFee] = useState(SHIPPING_FEE);
+
+  useEffect(() => {
+    if (!db) return;
+    getDoc(doc(db, "settings", "merch_shipping"))
+      .then((snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data() || {};
+        const thr = Number(d.free_ship_threshold || 0);
+        const fee = Number(d.default_shipping_fee ?? SHIPPING_FEE);
+        setFreeShipThreshold(Number.isFinite(thr) && thr > 0 ? thr : 0);
+        if (Number.isFinite(fee) && fee >= 0) setBaseShippingFee(fee);
+      })
+      .catch(() => {});
+  }, []);
+
   const afterVoucher = Math.max(0, subtotal - voucherDiscount);
   const maxPoints = user
     ? Math.min(user.points, Math.floor(afterVoucher * MAX_POINTS_RATIO))
     : 0;
   const clampedPoints = Math.min(Math.max(0, pointsToUse), maxPoints);
-  const shippingFee = delivery === "ship" && subtotal > 0 ? SHIPPING_FEE : 0;
+  const isFreeShip = freeShipThreshold > 0 && subtotal >= freeShipThreshold;
+  const shippingFee = delivery === "ship" && subtotal > 0 ? (isFreeShip ? 0 : baseShippingFee) : 0;
   const total = Math.max(0, afterVoucher - clampedPoints) + shippingFee;
   const estEarnPoints = Math.round(Math.max(0, afterVoucher - clampedPoints) * 0.05);
 

@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, Trash2, X } from "lucide-react";
+import { ArrowRight, Plus, Trash2, Truck, X } from "lucide-react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { formatVND } from "@/lib/format";
 import { fetchMerchProducts } from "@/lib/firestore-data";
 import type { MerchProduct } from "@/lib/types";
@@ -23,6 +25,7 @@ export function CartDrawer() {
     toggleSelectAllCart,
     selectedCartItems,
     selectedSubtotal,
+    addToCart,
     user,
     showToast,
   } = useApp();
@@ -30,21 +33,36 @@ export function CartDrawer() {
   const [mounted, setMounted] = useState(false);
   const [closing, setClosing] = useState(false);
   const [catalogMap, setCatalogMap] = useState<Record<string, MerchProduct>>({});
+  const [catalogList, setCatalogList] = useState<MerchProduct[]>([]);
+  const [freeShipThreshold, setFreeShipThreshold] = useState(0);
 
-  // Load live catalog when drawer opens so even previously-saved cart items can switch variants/sizes
+  // Load live catalog + freeship threshold when drawer opens
   useEffect(() => {
-    if (!cartOpen || Object.keys(catalogMap).length > 0) return;
-    fetchMerchProducts()
-      .then((list) => {
-        const map: Record<string, MerchProduct> = {};
-        list.forEach((p) => {
-          map[p.id] = p;
-          if (p.slug) map[p.slug] = p;
-        });
-        setCatalogMap(map);
-      })
-      .catch(() => {});
-  }, [cartOpen, catalogMap]);
+    if (!cartOpen) return;
+    if (catalogList.length === 0) {
+      fetchMerchProducts()
+        .then((list) => {
+          setCatalogList(list);
+          const map: Record<string, MerchProduct> = {};
+          list.forEach((p) => {
+            map[p.id] = p;
+            if (p.slug) map[p.slug] = p;
+          });
+          setCatalogMap(map);
+        })
+        .catch(() => {});
+    }
+    if (db) {
+      getDoc(doc(db, "settings", "merch_shipping"))
+        .then((snap) => {
+          if (snap.exists()) {
+            const val = Number(snap.data()?.free_ship_threshold || 0);
+            setFreeShipThreshold(Number.isFinite(val) && val > 0 ? val : 0);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [cartOpen, catalogList.length]);
 
   // Smooth keyframe enter & exit animation
   useEffect(() => {
@@ -76,6 +94,16 @@ export function CartDrawer() {
 
   const allSelected = cart.length > 0 && selectedCartKeys.length === cart.length;
   const selectedQty = selectedCartItems.reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
+  const freeshipRemain = freeShipThreshold > 0 ? Math.max(0, freeShipThreshold - selectedSubtotal) : 0;
+  const freeshipPct = freeShipThreshold > 0 ? Math.min(100, Math.round((selectedSubtotal / freeShipThreshold) * 100)) : 0;
+
+  // Cross-sell: pick up to 2 in-stock products not in cart (preferring complementary categories)
+  const cartIds = new Set(cart.map((c) => c.id));
+  const cartCats = new Set(cart.map((c) => catalogMap[c.id]?.cat).filter(Boolean));
+  const crossSellItems = catalogList
+    .filter((p) => !cartIds.has(p.id) && Number(p.stock || 0) > 0)
+    .sort((a, b) => Number(cartCats.has(a.cat)) - Number(cartCats.has(b.cat)))
+    .slice(0, 2);
 
   const handleDeleteSelected = () => {
     if (!selectedCartKeys.length) return;
@@ -129,6 +157,30 @@ export function CartDrawer() {
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {cart.length > 0 && freeShipThreshold > 0 && (
+          <div className="mt-3 p-3 rounded-sm bg-white/80 border border-forest/10 space-y-1.5 text-[11.5px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-forest">
+                <Truck className="w-3.5 h-3.5 text-terra" />
+                {freeshipRemain > 0 ? (
+                  <>
+                    Mua thêm <strong className="text-terra">{formatVND(freeshipRemain)}</strong> để được Freeship
+                  </>
+                ) : (
+                  <span className="text-emerald-700">Bạn đã đạt miễn phí vận chuyển!</span>
+                )}
+              </span>
+              <span className="font-mono text-[10.5px] text-forest/55">{freeshipPct}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-forest/10 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${freeshipRemain === 0 ? "bg-emerald-600" : "bg-terra"}`}
+                style={{ width: `${freeshipPct}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {cart.length > 0 && (
           <div className="flex items-center justify-between py-2.5 border-b border-forest/10 text-xs">
@@ -306,6 +358,41 @@ export function CartDrawer() {
               >
                 Khám phá Merchandise
               </Link>
+            </div>
+          )}
+          {cart.length > 0 && crossSellItems.length > 0 && (
+            <div className="pt-3 mt-2 border-t border-forest/10 space-y-2">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-forest/55">
+                Gợi ý mua kèm
+              </div>
+              {crossSellItems.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="flex items-center gap-2.5 p-2 rounded-sm bg-white/70 border border-forest/10"
+                >
+                  <img
+                    src={prod.img}
+                    alt={prod.name}
+                    className="w-11 h-11 rounded-sm object-cover shrink-0 bg-stonebg"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-semibold truncate">{prod.name}</div>
+                    <div className="text-[11px] text-terra font-semibold">
+                      {formatVND(prod.salePrice || prod.price)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToCart(prod, prod.variants?.[0], 1);
+                      showToast(`Đã thêm ${prod.name} vào giỏ!`);
+                    }}
+                    className="h-7 px-2.5 rounded-sm bg-forest hover:bg-terra text-stonebg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+                  >
+                    <Plus className="w-3 h-3" /> Thêm
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </div>
