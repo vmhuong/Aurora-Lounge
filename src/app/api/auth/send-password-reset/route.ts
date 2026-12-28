@@ -25,6 +25,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Địa chỉ email không hợp lệ." }, { status: 400 });
     }
 
+    // Per-email anti-spam limit: max 2 reset emails per 15 minutes per mailbox
+    const emailRl = getRateLimiter("password-reset-email", 2, "15 m");
+    if (emailRl) {
+      const { success } = await emailRl.limit(email);
+      if (!success) {
+        return NextResponse.json(
+          { error: "Email này vừa nhận liên kết đặt lại mật khẩu. Vui lòng kiểm tra hộp thư (kể cả Spam) hoặc thử lại sau 15 phút." },
+          { status: 429 }
+        );
+      }
+    }
+
     const { adminAuth } = await getAdminServices();
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://aurora-lounge.vercel.app").replace(/\/+$/, "");
 

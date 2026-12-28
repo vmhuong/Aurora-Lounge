@@ -149,6 +149,13 @@ export function AccountClient() {
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
+
+  useEffect(() => {
+    if (forgotCooldown <= 0) return;
+    const t = setTimeout(() => setForgotCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [forgotCooldown]);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<MerchOrderRow | null>(null);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [regName, setRegName] = useState("");
@@ -447,6 +454,7 @@ export function AccountClient() {
 
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (forgotCooldown > 0) return;
     const target = forgotEmail.trim();
     if (!target || !target.includes("@")) {
       setForgotError("Vui lòng nhập địa chỉ email hợp lệ.");
@@ -458,9 +466,11 @@ export function AccountClient() {
     try {
       await resetPassword(target);
       setForgotSent(true);
+      setForgotCooldown(60);
     } catch (err: unknown) {
+      const errMsg = err instanceof Error && err.message ? err.message : "";
       setForgotError(
-        formatAuthError(err, "Không thể gửi email đặt lại mật khẩu lúc này.")
+        errMsg || formatAuthError(err, "Không thể gửi email đặt lại mật khẩu lúc này.")
       );
     } finally {
       setBusy(false);
@@ -750,10 +760,14 @@ export function AccountClient() {
               )}
               <button
                 type="submit"
-                disabled={busy}
-                className="btn-sheen w-full h-11 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
+                disabled={busy || forgotCooldown > 0}
+                className="btn-sheen w-full h-11 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {busy ? "Đang gửi..." : "Gửi link đặt lại mật khẩu"}
+                {busy
+                  ? "Đang gửi..."
+                  : forgotCooldown > 0
+                  ? `Gửi lại sau ${forgotCooldown}s`
+                  : "Gửi link đặt lại mật khẩu"}
               </button>
               <button
                 type="button"
