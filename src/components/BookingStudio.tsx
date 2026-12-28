@@ -34,6 +34,7 @@ import {
   checkTableBookingLocked,
   extractTimestampMs,
   OCCUPIED_TABLE_STATUSES,
+  parseVNDateTimeMs,
 } from "@/lib/booking-availability";
 import type { TableSpot, ZoneKey } from "@/lib/types";
 import { useApp } from "./AppProvider";
@@ -111,12 +112,18 @@ export function BookingStudio({
     hasInitialTime ? initialTime : getDefaultBookingDateTime().time
   );
 
-  // Sync default date/time on client mount so SSR/CDN cache never serves a stale time
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Sync default date/time on client mount & keep live clock fresh every 30s
   useEffect(() => {
-    if (hasInitialDate && hasInitialTime) return;
-    const def = getDefaultBookingDateTime();
-    if (!hasInitialDate) setDate(def.date);
-    if (!hasInitialTime) setTime(def.time);
+    setNowTick(Date.now());
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    if (!(hasInitialDate && hasInitialTime)) {
+      const def = getDefaultBookingDateTime();
+      if (!hasInitialDate) setDate(def.date);
+      if (!hasInitialTime) setTime(def.time);
+    }
+    return () => clearInterval(timer);
   }, [hasInitialDate, hasInitialTime]);
   const [eventBanner, setEventBanner] = useState(initialEventTitle);
   const [name, setName] = useState("");
@@ -306,6 +313,26 @@ export function BookingStudio({
     closedInfo?.message ||
     "Aurora tạm đóng cửa / ngừng nhận đặt bàn trong ngày này. Mong bạn chọn ngày khác nhé!";
 
+  const nowDateObj = new Date(nowTick);
+  const todayDateStr = toLocalDateStr(nowDateObj);
+  const minTodayTime = `${String(nowDateObj.getHours()).padStart(2, "0")}:${String(
+    nowDateObj.getMinutes()
+  ).padStart(2, "0")}`;
+  const reqDateTimeMs = parseVNDateTimeMs(date, time);
+  const isPastBooking = !Number.isNaN(reqDateTimeMs) && reqDateTimeMs < nowTick - 60_000;
+  const isPastEvent = Boolean(eventBanner && isPastBooking);
+
+  const resetToNearestSlot = () => {
+    const def = getDefaultBookingDateTime(new Date());
+    setDate(def.date);
+    setTime(def.time);
+    setSelectedTables([]);
+    if (isPastEvent) {
+      setEventBanner("");
+      if (note.startsWith("Tham gia sự kiện:")) setNote("");
+    }
+  };
+
   const zone = zones[zoneKey];
   const [h, m] = time.split(":").map(Number);
   const reqMins = (h || 0) * 60 + (m || 0);
@@ -376,6 +403,14 @@ export function BookingStudio({
     if (honeypot) return;
     if (closedInfo) {
       showToast(closedMessage);
+      return;
+    }
+    if (isPastBooking) {
+      showToast(
+        isPastEvent
+          ? `Sự kiện "${eventBanner}" đã diễn ra. Vui lòng chọn khung giờ khác!`
+          : "Không thể đặt bàn vào ngày/giờ trong quá khứ. Vui lòng chọn khung giờ từ hiện tại trở đi!"
+      );
       return;
     }
     for (const sp of selectedTables) {
@@ -536,10 +571,44 @@ export function BookingStudio({
           <img
             src={zone.img}
             alt={zone.name}
-            className={`w-full h-full object-cover transition duration-500 ${closedInfo ? "scale-[1.02] blur-[3px] brightness-75" : ""}`}
+            className={`w-full h-full object-cover transition duration-500 ${closedInfo || isPastEvent ? "scale-[1.02] blur-[3px] brightness-75" : ""}`}
           />
-          <div className={`absolute inset-0 pointer-events-none transition duration-500 ${closedInfo ? "bg-forest/35" : "bg-gradient-to-t from-black/20 via-transparent to-black/5"}`} />
-          {closedInfo ? (
+          <div className={`absolute inset-0 pointer-events-none transition duration-500 ${closedInfo || isPastEvent ? "bg-forest/35" : "bg-gradient-to-t from-black/20 via-transparent to-black/5"}`} />
+          {isPastEvent ? (
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+              <div className="max-w-md w-full bg-white/95 backdrop-blur-md text-forest border border-forest/15 rounded-md px-7 py-8 text-center shadow-2xl space-y-4">
+                <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-[10.5px] font-mono uppercase tracking-[0.22em] text-terra">
+                    Sự kiện đã kết thúc
+                  </p>
+                  <h2 className="font-grotesk font-semibold text-xl sm:text-2xl tracking-tight text-forest">
+                    Sự kiện này đã diễn ra
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-[13px] text-forest/75 leading-relaxed max-w-sm mx-auto">
+                  Sự kiện <strong>{eventBanner}</strong> ({time} · {formatEventDate(date)}) đã kết thúc. Bạn vẫn có thể đặt bàn cho khung giờ sắp tới tại Aurora nhé!
+                </p>
+                <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={resetToNearestSlot}
+                    className="h-9 px-5 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
+                  >
+                    Đặt bàn khung giờ gần nhất
+                  </button>
+                  <Link
+                    href="/journal"
+                    className="h-9 px-4 rounded-sm border border-forest/20 text-forest hover:bg-stonebg text-xs font-semibold inline-flex items-center transition"
+                  >
+                    Xem sự kiện khác
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : closedInfo ? (
             <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
               <div className="max-w-md w-full bg-white/95 backdrop-blur-md text-forest border border-forest/15 rounded-md px-7 py-8 text-center shadow-2xl space-y-4">
                 <div className="w-12 h-12 rounded-full bg-terra/10 text-terra flex items-center justify-center mx-auto">
@@ -717,9 +786,16 @@ export function BookingStudio({
             <input
               id="booking-date-input"
               type="date"
+              min={todayDateStr}
               value={date}
               onChange={(e) => {
-                setDate(e.target.value);
+                const nextDate = e.target.value;
+                if (nextDate && nextDate < todayDateStr) {
+                  showToast("Không thể chọn ngày trong quá khứ!");
+                  setDate(todayDateStr);
+                } else {
+                  setDate(nextDate);
+                }
                 setSelectedTables([]);
               }}
               className="w-full h-10 px-3 rounded-sm bg-stonebg border border-forest/15"
@@ -729,6 +805,7 @@ export function BookingStudio({
             <label className="font-semibold block mb-1">Giờ</label>
             <input
               type="time"
+              min={date === todayDateStr ? minTodayTime : undefined}
               value={time}
               onChange={(e) => {
                 setTime(e.target.value);
@@ -738,6 +815,31 @@ export function BookingStudio({
             />
           </div>
         </div>
+
+        {isPastBooking && (
+          <div className="p-3.5 rounded-sm bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2">
+            <div className="font-semibold flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+              <span>
+                {isPastEvent
+                  ? "Sự kiện này đã diễn ra"
+                  : "Thời gian đã chọn nằm trong quá khứ"}
+              </span>
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-amber-800">
+              {isPastEvent
+                ? `Sự kiện "${eventBanner}" (${time} · ${formatEventDate(date)}) đã kết thúc.`
+                : `Khung giờ ${time} ngày ${formatEventDate(date)} đã qua. Vui lòng chọn từ hiện tại trở đi.`}
+            </p>
+            <button
+              type="button"
+              onClick={resetToNearestSlot}
+              className="h-8 px-3.5 rounded-sm bg-forest hover:bg-terra text-stonebg text-[11px] font-semibold cursor-pointer transition"
+            >
+              Đổi sang khung giờ gần nhất
+            </button>
+          </div>
+        )}
 
         {closedInfo && (
           <div className="p-3.5 rounded-sm bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
@@ -828,10 +930,14 @@ export function BookingStudio({
 
           <button
             type="submit"
-            disabled={submitting || Boolean(closedInfo)}
+            disabled={submitting || Boolean(closedInfo) || isPastBooking}
             className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white font-semibold text-sm cursor-pointer transition disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {closedInfo
+            {isPastEvent
+              ? "Sự kiện đã diễn ra"
+              : isPastBooking
+              ? "Thời gian đặt bàn đã qua"
+              : closedInfo
               ? "Ngày này đang tạm đóng cửa"
               : submitting
               ? "Đang gửi..."

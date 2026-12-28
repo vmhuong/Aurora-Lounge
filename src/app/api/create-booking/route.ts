@@ -6,6 +6,7 @@ import {
   checkDiningTableBlocked,
   checkTableBookingLocked,
   extractTimestampMs,
+  parseVNDateTimeMs,
 } from "@/lib/booking-availability";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
@@ -73,6 +74,13 @@ export async function POST(req: Request) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
       return NextResponse.json(
         { error: "Ngày hoặc giờ đặt bàn không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    const reqDateTimeMs = parseVNDateTimeMs(date, time);
+    if (Number.isNaN(reqDateTimeMs) || reqDateTimeMs < Date.now() - 5 * 60 * 1000) {
+      return NextResponse.json(
+        { error: "Không thể đặt bàn vào ngày hoặc giờ trong quá khứ. Vui lòng chọn thời gian khác!" },
         { status: 400 }
       );
     }

@@ -14,6 +14,7 @@ import {
   parseEventStartTime,
   SITE_NAME,
 } from "@/lib/format";
+import { parseVNDateTimeMs } from "@/lib/booking-availability";
 
 export const revalidate = 60;
 
@@ -97,6 +98,8 @@ export default async function JournalDetailPage({
   const bookingUrl = event ? buildEventBookingUrl(event) : "/dat-ban";
   const formattedEventDate = event ? formatEventDate(event.date) : "";
   const eventStartTime = event ? parseEventStartTime(event.time, event.startTime) : "";
+  const eventStartMs = event ? parseVNDateTimeMs(event.date, eventStartTime) : NaN;
+  const isEventPast = Boolean(event && !Number.isNaN(eventStartMs) && eventStartMs < Date.now());
 
   const jsonLd = isEvent
     ? {
@@ -227,17 +230,34 @@ export default async function JournalDetailPage({
                 Ghé quán tại Quận 1 (07:00 – 23:00 mỗi ngày) để thưởng thức cà phê rang mộc và không gian yên tĩnh.
               </p>
             )}
-            <Link
-              href={bookingUrl}
-              className="w-full h-10 rounded-sm bg-ochre hover:bg-white text-forest text-xs font-semibold inline-flex items-center justify-center transition"
-            >
-              {isEvent ? "Đặt lịch giữ chỗ ngay →" : "Đặt góc ngồi trước"}
-            </Link>
-            {event && (
-              <p className="text-[11px] text-stonebg/65 text-center leading-snug">
-                Tự động chọn sẵn {event.zone || "khu vực sự kiện"}
-                {formattedEventDate ? ` · ${formattedEventDate}` : ""} lúc {eventStartTime}
-              </p>
+            {isEventPast ? (
+              <div className="space-y-2.5">
+                <div className="p-3 rounded-sm bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 leading-relaxed">
+                  <strong className="block text-amber-300 mb-0.5">Sự kiện này đã diễn ra</strong>
+                  Thời gian giữ chỗ ({eventStartTime}{formattedEventDate ? ` · ${formattedEventDate}` : ""}) đã kết thúc.
+                </div>
+                <Link
+                  href="/dat-ban"
+                  className="w-full h-10 rounded-sm bg-ochre hover:bg-white text-forest text-xs font-semibold inline-flex items-center justify-center transition"
+                >
+                  Đặt bàn khung giờ khác →
+                </Link>
+              </div>
+            ) : (
+              <>
+                <Link
+                  href={bookingUrl}
+                  className="w-full h-10 rounded-sm bg-ochre hover:bg-white text-forest text-xs font-semibold inline-flex items-center justify-center transition"
+                >
+                  {isEvent ? "Đặt lịch giữ chỗ ngay →" : "Đặt góc ngồi trước"}
+                </Link>
+                {event && (
+                  <p className="text-[11px] text-stonebg/65 text-center leading-snug">
+                    Tự động chọn sẵn {event.zone || "khu vực sự kiện"}
+                    {formattedEventDate ? ` · ${formattedEventDate}` : ""} lúc {eventStartTime}
+                  </p>
+                )}
+              </>
             )}
           </div>
 
