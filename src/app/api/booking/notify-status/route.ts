@@ -73,7 +73,13 @@ export async function POST(req: Request) {
     }
 
     const name = String(bk.customer_name || "Quý khách").trim();
-    const tableId = String(bk.table_id || "").trim();
+    const tableGroup = Array.isArray(bk.table_group)
+      ? bk.table_group.map((x: unknown) => String(x || "").trim().toUpperCase()).filter(Boolean)
+      : [];
+    const customTableLabel = String(body?.tableLabel || "").trim();
+    const tableId =
+      customTableLabel ||
+      (tableGroup.length > 1 ? tableGroup.join(", ") : String(bk.table_id || "").trim());
     const dateStr = String(bk.booking_date || "").trim();
     const timeStr = String(bk.booking_time || "").trim();
     const guests = Number(bk.guest_count || bk.guests || 2);

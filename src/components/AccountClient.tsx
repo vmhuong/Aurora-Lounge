@@ -333,13 +333,35 @@ export function AccountClient() {
     return () => unsubs.forEach((u) => u());
   }, [user?.uid, user?.linkedPhone]);
 
-  const handleCancelBooking = async (bookingId: string) => {
-    if (!db || !confirm("Bạn chắc chắn muốn hủy lịch đặt bàn này?")) return;
-    await updateDoc(doc(db, "bookings", bookingId), {
-      status: "cancelled",
-      updated_at: serverTimestamp(),
-    });
-    showToast("Đã hủy lịch đặt bàn.");
+  const handleCancelBooking = async (bookingId: string, isGroup = false) => {
+    const confirmMsg = isGroup
+      ? "Bạn chắc chắn muốn hủy cả nhóm đặt bàn này?"
+      : "Bạn chắc chắn muốn hủy lịch đặt bàn này?";
+    if (!confirm(confirmMsg)) return;
+    try {
+      const fbUser = auth?.currentUser;
+      if (!fbUser) {
+        showToast("Vui lòng đăng nhập lại để hủy đặt bàn.");
+        return;
+      }
+      const idToken = await fbUser.getIdToken();
+      const resp = await fetch("/api/booking/cancel", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ bookingId, cancelGroup: true }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        showToast(data.error || "Không thể hủy lịch đặt bàn.");
+        return;
+      }
+      showToast("Đã hủy lịch đặt bàn và giải phóng bàn trống!");
+    } catch {
+      showToast("Không thể hủy lịch đặt bàn lúc này.");
+    }
   };
 
   // Load full dine-in orders & loyalty history via Admin SDK API (prevents strict Firestore rules from hiding loyalty_transactions)
@@ -1458,46 +1480,78 @@ export function AccountClient() {
               </div>
             ) : (
               <div className="space-y-3">
-                {myBookings.map((bk) => {
-                  const st = BOOKING_STATUS_LABEL[bk.status] || {
-                    label: bk.status,
-                    cls: "text-forest/70",
-                  };
-                  const timeDisplay = bk.booking_date
-                    ? `${bk.booking_date} · ${String(bk.booking_time || "").slice(0, 5)}`
-                    : String(bk.booking_time || "").replace("T", " ");
-                  return (
-                    <div
-                      key={bk.id}
-                      className="p-4 rounded-sm bg-stonebg space-y-2 text-xs"
-                    >
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <div>
-                          <strong className="text-sm">
-                            {bk.table_id ? `Bàn ${bk.table_id}` : "Nhờ quán xếp bàn"}
-                          </strong>{" "}
-                          · <span className={`font-semibold ${st.cls}`}>{st.label}</span>
+                {(() => {
+                  // Group 2-table reservations sharing the same booking_code + status
+                  const grouped: Array<BookingRow & { groupedTables: string[] }> = [];
+                  const seenCodes = new Map<string, number>();
+                  for (const bk of myBookings) {
+                    const codeKey = bk.booking_code ? `${bk.booking_code}_${bk.status}` : "";
+                    const tId = String(bk.table_id || "").trim().toUpperCase();
+                    if (codeKey && seenCodes.has(codeKey)) {
+                      const idx = seenCodes.get(codeKey)!;
+                      if (tId && !grouped[idx].groupedTables.includes(tId)) {
+                        grouped[idx].groupedTables.push(tId);
+                      }
+                    } else {
+                      if (codeKey) seenCodes.set(codeKey, grouped.length);
+                      grouped.push({
+                        ...bk,
+                        groupedTables: tId ? [tId] : [],
+                      });
+                    }
+                  }
+                  return grouped.map((bk) => {
+                    const st = BOOKING_STATUS_LABEL[bk.status] || {
+                      label: bk.status,
+                      cls: "text-forest/70",
+                    };
+                    const timeDisplay = bk.booking_date
+                      ? `${bk.booking_date} · ${String(bk.booking_time || "").slice(0, 5)}`
+                      : String(bk.booking_time || "").replace("T", " ");
+                    const tableHeading =
+                      bk.groupedTables.length > 0
+                        ? `Bàn ${bk.groupedTables.join(", ")}`
+                        : "Nhờ quán xếp bàn";
+                    return (
+                      <div
+                        key={bk.id}
+                        className="p-4 rounded-sm bg-stonebg space-y-2 text-xs"
+                      >
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <div>
+                            <strong className="text-sm">{tableHeading}</strong>{" "}
+                            · <span className={`font-semibold ${st.cls}`}>{st.label}</span>
+                            {bk.booking_code && (
+                              <span className="ml-1.5 font-mono text-[10.5px] text-forest/50">
+                                #{bk.booking_code}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-forest/65">{timeDisplay}</span>
                         </div>
-                        <span className="font-mono text-forest/65">{timeDisplay}</span>
+                        <div className="text-forest/70">
+                          {Number(bk.guest_count || bk.guests) || 2} khách
+                          {bk.note ? ` · Ghi chú: ${bk.note}` : ""}
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-2 pt-1">
+                          {(bk.status === "pending_confirm" || bk.status === "reserved") && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCancelBooking(bk.id, bk.groupedTables.length > 1)
+                              }
+                              className="px-3.5 py-1.5 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition"
+                            >
+                              {bk.groupedTables.length > 1
+                                ? "Hủy cả 2 bàn"
+                                : "Hủy đặt bàn"}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-forest/70">
-                        {Number(bk.guest_count || bk.guests) || 2} khách
-                        {bk.note ? ` · Ghi chú: ${bk.note}` : ""}
-                      </div>
-                      <div className="flex flex-wrap justify-end gap-2 pt-1">
-                        {(bk.status === "pending_confirm" || bk.status === "reserved") && (
-                          <button
-                            type="button"
-                            onClick={() => handleCancelBooking(bk.id)}
-                            className="px-3.5 py-1.5 rounded-sm border border-red-300 text-red-700 hover:bg-red-50 font-semibold cursor-pointer transition"
-                          >
-                            Hủy đặt bàn
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  });
+                })()}
               </div>
             )}
 

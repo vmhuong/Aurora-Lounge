@@ -88,6 +88,38 @@ export async function POST(req: Request) {
       }
     }
 
+    // Optional Cloudflare Turnstile verification (active automatically when TURNSTILE_SECRET_KEY is configured)
+    const turnstileSecret = String(process.env.TURNSTILE_SECRET_KEY || "").trim();
+    if (turnstileSecret) {
+      const turnstileToken = String(body.turnstile_token || "").trim();
+      if (!turnstileToken) {
+        return NextResponse.json(
+          { error: "Vui lòng hoàn thành xác minh chống spam trước khi đặt bàn." },
+          { status: 400 }
+        );
+      }
+      try {
+        const cfResp = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            secret: turnstileSecret,
+            response: turnstileToken,
+            remoteip: getClientIp(req),
+          }),
+        });
+        const cfData = (await cfResp.json().catch(() => ({}))) as { success?: boolean };
+        if (!cfData.success) {
+          return NextResponse.json(
+            { error: "Xác minh chống spam không hợp lệ hoặc đã hết hạn. Vui lòng thử lại." },
+            { status: 400 }
+          );
+        }
+      } catch (cfErr) {
+        console.warn("Turnstile verification network error:", cfErr);
+      }
+    }
+
     const { adminDb: db } = await getAdminServices();
     const code = `BK-${Math.floor(1000 + Math.random() * 9000)}`;
     const reqMins = toMinutes(time);

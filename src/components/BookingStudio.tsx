@@ -397,6 +397,7 @@ export function BookingStudio({
           occasions,
           note: note.trim(),
           user_uid: user?.uid || "",
+          turnstile_token: turnstileToken,
         }),
       });
       const data = await resp.json().catch(() => ({}));
