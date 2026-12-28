@@ -145,9 +145,17 @@ export async function POST(req: Request) {
     }
 
     // 4. Đồng bộ đầy đủ hồ sơ customers/{phone} (tạo mới nếu khách chưa từng mua tại quầy)
+    // Nếu có hồ sơ cũ (auto-ID) cùng SĐT thì hợp nhất sang doc ID chuẩn customers/{phone} để không tạo 2 dòng trùng
     let points = typeof uData.points_balance === "number" ? uData.points_balance : 0;
     const custRef = db.collection("customers").doc(phone);
     const custSnap = await custRef.get();
+    let legacyDocToMerge: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+    if (!custSnap.exists) {
+      const legacySnap = await db.collection("customers").where("phone", "==", phone).limit(1).get();
+      if (!legacySnap.empty && legacySnap.docs[0].id !== phone) {
+        legacyDocToMerge = legacySnap.docs[0];
+      }
+    }
     const emailPrefix = email.includes("@") ? email.split("@")[0] : "";
     const authName = String(decoded.name || "").trim();
     const docName = String(uData.displayName || "").trim();
@@ -157,11 +165,12 @@ export async function POST(req: Request) {
         : docName && docName.toLowerCase() !== emailPrefix
         ? docName
         : authName || docName || emailPrefix || "Khách hàng";
-    if (custSnap.exists) {
-      const cData = custSnap.data() || {};
+    if (custSnap.exists || legacyDocToMerge) {
+      const cData = (custSnap.exists ? custSnap.data() : legacyDocToMerge?.data()) || {};
       if (typeof cData.points === "number") points = cData.points;
       else if (typeof cData.points_balance === "number") points = cData.points_balance;
       const custPatch: Record<string, unknown> = {
+        ...(legacyDocToMerge ? cData : {}),
         phone,
         linked_uid: decoded.uid,
         linked_email: email,
@@ -173,6 +182,9 @@ export async function POST(req: Request) {
         custPatch.birthday = uData.birthday;
       }
       await custRef.set(custPatch, { merge: true });
+      if (legacyDocToMerge) {
+        await legacyDocToMerge.ref.delete().catch(() => {});
+      }
     } else {
       await custRef.set(
         {
