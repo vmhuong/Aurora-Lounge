@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Coins, ShieldCheck, Store, Tag, Truck } from "lucide-react";
 import {
   addDoc,
@@ -52,6 +52,18 @@ export function CheckoutClient() {
   const [voucherErr, setVoucherErr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
+
+  const makeIdempotencyKey = () => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  };
+  const idempotencyKeyRef = useRef<string>(makeIdempotencyKey());
+  const cartSignature = cart.map((it) => `${it.id}:${it.variant || ""}:${it.qty}`).join("|");
+  useEffect(() => {
+    idempotencyKeyRef.current = makeIdempotencyKey();
+  }, [cartSignature, delivery, appliedVoucher?.code, pointsToUse]);
 
   const voucherDiscount = (() => {
     if (!appliedVoucher) return 0;
@@ -200,13 +212,17 @@ export function CheckoutClient() {
       let idToken = "";
       try {
         idToken = auth?.currentUser ? await auth.currentUser.getIdToken(true) : "";
+        const idemKey = idempotencyKeyRef.current || makeIdempotencyKey();
+        idempotencyKeyRef.current = idemKey;
         const res = await fetch("/api/merch/create-order", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${idToken}`,
+            "Idempotency-Key": idemKey,
           },
           body: JSON.stringify({
+            idempotency_key: idemKey,
             customer_name: name.trim(),
             customer_phone: phone.trim(),
             customer_email: email.trim() || user.email,
@@ -225,6 +241,7 @@ export function CheckoutClient() {
         }
         orderId = String(data?.id || "");
         orderCode = String(data?.orderCode || "");
+        idempotencyKeyRef.current = makeIdempotencyKey();
       } catch (stockErr: unknown) {
         setStockError(
           stockErr instanceof Error

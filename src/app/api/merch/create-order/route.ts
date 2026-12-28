@@ -163,9 +163,37 @@ export async function POST(req: Request) {
     const note = String(body?.note || "").trim().slice(0, 500);
     const requestedVoucherCode = String(body?.voucher_code || "").trim().toUpperCase().replace(/[-\s]+/g, "");
     const rawPointsUsed = Math.max(0, Math.floor(Number(body?.points_used) || 0));
+    const rawIdemKey = req.headers.get("idempotency-key") || body?.idempotency_key || "";
+    const cleanIdemKey = String(rawIdemKey)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 80);
+    const idemRef =
+      cleanIdemKey.length >= 8
+        ? db.collection("merch_idempotency").doc(`${decoded.uid}_${cleanIdemKey}`)
+        : null;
 
     if (!customerName || customerPhone.length < 9) {
       return NextResponse.json({ error: "Thông tin đặt hàng không hợp lệ." }, { status: 400 });
+    }
+
+    // Fast-path idempotency check before generating a new order code
+    if (idemRef) {
+      const existingIdem = await idemRef.get();
+      if (existingIdem.exists) {
+        const d = existingIdem.data() || {};
+        return NextResponse.json({
+          ok: true,
+          idempotentReplay: true,
+          id: String(d.order_id || ""),
+          orderCode: String(d.order_code || ""),
+          transferMemo: String(d.transfer_memo || ""),
+          subtotal: Number(d.subtotal || 0),
+          voucherDiscount: Number(d.voucher_discount || 0),
+          pointsUsed: Number(d.points_used || 0),
+          total: Number(d.total || 0),
+        });
+      }
     }
 
     // Generate collision-free order code & VietQR transfer memo on the server
@@ -187,9 +215,36 @@ export async function POST(req: Request) {
     let finalVoucherDiscount = 0;
     let finalPointsUsed = 0;
     let finalTotal = 0;
+    let replayedOrder: {
+      id: string;
+      orderCode: string;
+      transferMemo: string;
+      subtotal: number;
+      voucherDiscount: number;
+      pointsUsed: number;
+      total: number;
+    } | null = null;
     const lowStockAlerts: string[] = [];
 
     await db.runTransaction(async (tx) => {
+      // 0. Atomic Idempotency-Key check inside transaction (prevents duplicate orders on concurrent retries)
+      if (idemRef) {
+        const idemSnap = await tx.get(idemRef);
+        if (idemSnap.exists) {
+          const d = idemSnap.data() || {};
+          replayedOrder = {
+            id: String(d.order_id || ""),
+            orderCode: String(d.order_code || ""),
+            transferMemo: String(d.transfer_memo || ""),
+            subtotal: Number(d.subtotal || 0),
+            voucherDiscount: Number(d.voucher_discount || 0),
+            pointsUsed: Number(d.points_used || 0),
+            total: Number(d.total || 0),
+          };
+          return;
+        }
+      }
+
       // 1. Read all product docs + active merch_sales campaigns + low-stock & shipping config
       const [productSnaps, salesSnap, invCfgSnap, shipCfgSnap] = await Promise.all([
         Promise.all(productEntries.map(([prodId]) => tx.get(db.collection("merch_products").doc(prodId)))),
@@ -519,10 +574,33 @@ export async function POST(req: Request) {
         total,
         stock_reserved: true,
         stock_refunded: false,
+        idempotency_key: cleanIdemKey || null,
         created_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),
       });
+
+      if (idemRef) {
+        tx.set(idemRef, {
+          uid: decoded.uid,
+          order_id: orderRef.id,
+          order_code: orderCode,
+          transfer_memo: transferMemo,
+          subtotal,
+          voucher_discount: voucherDiscount,
+          points_used: pointsToDeduct,
+          total,
+          created_at: FieldValue.serverTimestamp(),
+        });
+      }
     });
+
+    if (replayedOrder) {
+      return NextResponse.json({
+        ok: true,
+        idempotentReplay: true,
+        ...(replayedOrder as Record<string, unknown>),
+      });
+    }
 
     if (lowStockAlerts.length > 0) {
       await sendTelegramAlert(
