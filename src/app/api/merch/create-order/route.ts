@@ -525,10 +525,10 @@ export async function POST(req: Request) {
     });
 
     if (lowStockAlerts.length > 0) {
-      sendTelegramAlert(
+      await sendTelegramAlert(
         `📦 <b>Cảnh báo sắp hết hàng Mer</b> (sau đơn #${escapeTelegramHtml(orderCode)}):\n` +
           lowStockAlerts.map((x) => `• ${escapeTelegramHtml(x)}`).join("\n")
-      ).catch(() => {});
+      );
     }
 
     return NextResponse.json({

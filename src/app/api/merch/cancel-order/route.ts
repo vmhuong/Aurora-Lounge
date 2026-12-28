@@ -304,16 +304,16 @@ export async function POST(req: Request) {
     const finalOutcome = outcome as "cancelled" | "cancel_requested";
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://aurora-lounge.vercel.app").replace(/\/+$/, "");
     if (finalOutcome === "cancel_requested") {
-      sendTelegramAlert(
+      await sendTelegramAlert(
         `⚠️ <b>Khách yêu cầu hủy đơn đã CK #${escapeTelegramHtml(orderCode)}</b>\n` +
           `• Khách: ${escapeTelegramHtml(customerName)}\n` +
           `• Lý do: ${escapeTelegramHtml(finalCancelReason || "Khách yêu cầu hủy")}`
-      ).catch(() => {});
+      );
     } else if (finalOutcome === "cancelled" && customerEmail) {
       const refundParts: string[] = [];
       if (refundedVoucher) refundParts.push(`Mã ưu đãi <strong>${escapeHtml(refundedVoucher)}</strong> đã được hoàn về ví.`);
       if (refundedPoints > 0) refundParts.push(`Đã hoàn lại <strong>${refundedPoints.toLocaleString("vi-VN")} điểm</strong> vào tài khoản.`);
-      sendAuroraMail({
+      await sendAuroraMail({
         to: customerEmail,
         subject: `Đơn hàng #${orderCode} đã được hủy — Aurora Coffee & Lounge`,
         html: wrapAuroraEmailHtml({
@@ -326,7 +326,7 @@ export async function POST(req: Request) {
           ctaLabel: "Quay lại cửa hàng Mer →",
           ctaUrl: `${siteUrl}/mer`,
         }),
-      }).catch(() => {});
+      });
     }
 
     return NextResponse.json(

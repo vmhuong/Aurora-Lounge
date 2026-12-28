@@ -268,28 +268,34 @@ export async function confirmMerchOrderPaidTransaction(
   if (result.matched) {
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://aurora-lounge.vercel.app").replace(/\/+$/, "");
     const trackUrl = `${siteUrl}/don-hang/${encodeURIComponent(result.orderCode)}`;
+    const tasks: Promise<unknown>[] = [];
     if (notifyEmail) {
-      sendAuroraMail({
-        to: notifyEmail,
-        subject: `Đã nhận thanh toán đơn #${result.orderCode} — Aurora Coffee & Lounge`,
-        html: wrapAuroraEmailHtml({
-          title: `Thanh toán đơn #${result.orderCode} thành công!`,
-          intro: `Xin chào ${notifyName}, Aurora đã xác nhận thanh toán cho đơn hàng của bạn và đang chuẩn bị đóng gói.`,
-          bodyHtml: `<div style="padding:14px 16px;background:#16211c;color:#efece6;border-radius:12px;font-size:13px;line-height:1.7;">
-            <div>Số tiền đã nhận: <strong style="color:#c89b3c;">${result.paidAmount.toLocaleString("vi-VN")}đ</strong></div>
-            ${result.earnedPoints > 0 ? `<div>Điểm thưởng vừa tích: <strong style="color:#86efac;">+${result.earnedPoints.toLocaleString("vi-VN")} điểm</strong></div>` : ""}
-          </div>`,
-          ctaLabel: "Theo dõi trạng thái đơn →",
-          ctaUrl: trackUrl,
-        }),
-      }).catch(() => {});
+      tasks.push(
+        sendAuroraMail({
+          to: notifyEmail,
+          subject: `Đã nhận thanh toán đơn #${result.orderCode} — Aurora Coffee & Lounge`,
+          html: wrapAuroraEmailHtml({
+            title: `Thanh toán đơn #${result.orderCode} thành công!`,
+            intro: `Xin chào ${notifyName}, Aurora đã xác nhận thanh toán cho đơn hàng của bạn và đang chuẩn bị đóng gói.`,
+            bodyHtml: `<div style="padding:14px 16px;background:#16211c;color:#efece6;border-radius:12px;font-size:13px;line-height:1.7;">
+              <div>Số tiền đã nhận: <strong style="color:#c89b3c;">${result.paidAmount.toLocaleString("vi-VN")}đ</strong></div>
+              ${result.earnedPoints > 0 ? `<div>Điểm thưởng vừa tích: <strong style="color:#86efac;">+${result.earnedPoints.toLocaleString("vi-VN")} điểm</strong></div>` : ""}
+            </div>`,
+            ctaLabel: "Theo dõi trạng thái đơn →",
+            ctaUrl: trackUrl,
+          }),
+        })
+      );
     }
-    sendTelegramAlert(
-      `💰 <b>Đơn Mer #${escapeTelegramHtml(result.orderCode)} đã thanh toán</b>\n` +
-        `• Khách: ${escapeTelegramHtml(notifyName)}\n` +
-        `• Số tiền: <b>${result.paidAmount.toLocaleString("vi-VN")}đ</b>` +
-        (result.earnedPoints > 0 ? `\n• Tích điểm: +${result.earnedPoints.toLocaleString("vi-VN")}` : "")
-    ).catch(() => {});
+    tasks.push(
+      sendTelegramAlert(
+        `💰 <b>Đơn Mer #${escapeTelegramHtml(result.orderCode)} đã thanh toán</b>\n` +
+          `• Khách: ${escapeTelegramHtml(notifyName)}\n` +
+          `• Số tiền: <b>${result.paidAmount.toLocaleString("vi-VN")}đ</b>` +
+          (result.earnedPoints > 0 ? `\n• Tích điểm: +${result.earnedPoints.toLocaleString("vi-VN")}` : "")
+      )
+    );
+    await Promise.allSettled(tasks);
   }
 
   return result;

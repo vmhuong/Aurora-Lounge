@@ -187,12 +187,12 @@ export async function POST(req: Request) {
       });
     });
 
-    sendTelegramAlert(
+    await sendTelegramAlert(
       `📅 <b>Yêu cầu đặt bàn mới #${escapeTelegramHtml(code)}</b>\n` +
         `• Khách: ${escapeTelegramHtml(customerName)} (${escapeTelegramHtml(cleanPhone)})\n` +
         `• Thời gian: <b>${escapeTelegramHtml(time)} · ${escapeTelegramHtml(date)}</b> (${guests} khách)\n` +
         `• Bàn: ${tableId ? `Bàn ${escapeTelegramHtml(tableId)}` : "Nhờ quán xếp"}`
-    ).catch(() => {});
+    );
 
     return NextResponse.json({
       ok: true,
