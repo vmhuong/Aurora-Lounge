@@ -15,6 +15,7 @@ import {
   SITE_NAME,
 } from "@/lib/format";
 import { parseVNDateTimeMs } from "@/lib/booking-availability";
+import { EventBookingCta } from "@/components/EventBookingCta";
 
 export const revalidate = 60;
 
@@ -181,20 +182,16 @@ export default async function JournalDetailPage({
               &ldquo;Một tách cà phê tử tế luôn bắt đầu từ sự kiên nhẫn — ở vùng trồng, trên trống rang và trong từng phút ngồi chậm lại cùng nhau.&rdquo;
             </blockquote>
 
-            <div className="flex flex-wrap gap-3 pt-4 border-t border-forest/10">
-              <Link
-                href={bookingUrl}
-                className="btn-sheen h-11 px-6 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold inline-flex items-center transition"
-              >
-                {isEvent ? "Đặt lịch sự kiện ngay →" : "Đặt bàn trực quan →"}
-              </Link>
-              <Link
-                href="/mer"
-                className="h-11 px-6 rounded-sm border border-forest/20 hover:border-forest text-xs font-semibold inline-flex items-center transition"
-              >
-                Khám phá cửa hàng Mer
-              </Link>
-            </div>
+            <EventBookingCta
+              variant="inline"
+              isEvent={isEvent}
+              bookingUrl={bookingUrl}
+              eventDate={event?.date}
+              eventStartTime={eventStartTime}
+              formattedEventDate={formattedEventDate}
+              eventZone={event?.zone}
+              initialIsPast={isEventPast}
+            />
           </div>
         </div>
 
@@ -230,35 +227,16 @@ export default async function JournalDetailPage({
                 Ghé quán tại Quận 1 (07:00 – 23:00 mỗi ngày) để thưởng thức cà phê rang mộc và không gian yên tĩnh.
               </p>
             )}
-            {isEventPast ? (
-              <div className="space-y-2.5">
-                <div className="p-3 rounded-sm bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 leading-relaxed">
-                  <strong className="block text-amber-300 mb-0.5">Sự kiện này đã diễn ra</strong>
-                  Thời gian giữ chỗ ({eventStartTime}{formattedEventDate ? ` · ${formattedEventDate}` : ""}) đã kết thúc.
-                </div>
-                <Link
-                  href="/dat-ban"
-                  className="w-full h-10 rounded-sm bg-ochre hover:bg-white text-forest text-xs font-semibold inline-flex items-center justify-center transition"
-                >
-                  Đặt bàn khung giờ khác →
-                </Link>
-              </div>
-            ) : (
-              <>
-                <Link
-                  href={bookingUrl}
-                  className="w-full h-10 rounded-sm bg-ochre hover:bg-white text-forest text-xs font-semibold inline-flex items-center justify-center transition"
-                >
-                  {isEvent ? "Đặt lịch giữ chỗ ngay →" : "Đặt góc ngồi trước"}
-                </Link>
-                {event && (
-                  <p className="text-[11px] text-stonebg/65 text-center leading-snug">
-                    Tự động chọn sẵn {event.zone || "khu vực sự kiện"}
-                    {formattedEventDate ? ` · ${formattedEventDate}` : ""} lúc {eventStartTime}
-                  </p>
-                )}
-              </>
-            )}
+            <EventBookingCta
+              variant="sidebar"
+              isEvent={isEvent}
+              bookingUrl={bookingUrl}
+              eventDate={event?.date}
+              eventStartTime={eventStartTime}
+              formattedEventDate={formattedEventDate}
+              eventZone={event?.zone}
+              initialIsPast={isEventPast}
+            />
           </div>
 
           {relatedList.length > 0 && (
