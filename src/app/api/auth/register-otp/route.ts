@@ -3,19 +3,10 @@ import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { escapeHtml, sendAuroraMail } from "@/lib/mailer";
 import { getClientIp, getRateLimiter, getRedis } from "@/lib/redis";
+import { signOtpPayload } from "@/lib/otp-crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const OTP_SECRET =
-  process.env.OTP_SECRET ||
-  process.env.SMTP_PASS ||
-  process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
-  "aurora-register-otp-fallback";
-
-function signOtpPayload(data: string): string {
-  return crypto.createHash("sha256").update(`${OTP_SECRET}|reg|${data}`).digest("hex");
-}
 
 export async function POST(req: Request) {
   try {
@@ -64,17 +55,18 @@ export async function POST(req: Request) {
     const otp = String(crypto.randomInt(100000, 1000000));
     const nonce = crypto.randomBytes(12).toString("hex");
     const expiresAt = Date.now() + 10 * 60 * 1000;
-    const payload = `${email}|${otp}|${expiresAt}|${nonce}`;
+    const payload = `reg|${email}|${otp}|${expiresAt}|${nonce}`;
     const sig = signOtpPayload(payload);
     const otpToken = Buffer.from(JSON.stringify({ email, expiresAt, nonce, sig })).toString("base64url");
 
     const redis = getRedis();
     if (redis) {
-      await redis.set(`reg_otp:${nonce}`, sig, { ex: 600 });
+      await redis.set(`reg_otp:${nonce}`, JSON.stringify({ sig, attempts: 0 }), { ex: 600 });
     } else {
       await adminDb.collection("register_otps").doc(nonce).set({
         email,
         sig,
+        attempts: 0,
         expires_at: expiresAt,
         used: false,
       });

@@ -141,14 +141,16 @@ export async function confirmMerchOrderPaidTransaction(
     if (typeof opts.paidAmount === "number" && opts.paidAmount < orderTotal) return;
 
     // 2. Read user & customer BEFORE any writes
+    // SECURITY: When orderUid is present, ONLY trust verified uData.linked_phone — NEVER
+    // fall back to untrusted order.customer_phone (prevents cloning another customer's points).
     const orderUid = String(order.uid || "").trim();
     const userRef = orderUid ? db.collection("users").doc(orderUid) : null;
     const userSnap = userRef ? await fTx.get(userRef) : null;
     const uData = userSnap?.exists ? userSnap.data() || {} : {};
 
-    const phone =
-      normalizePhone(uData.linked_phone as string | undefined) ||
-      normalizePhone(order.customer_phone as string | undefined);
+    const phone = orderUid
+      ? normalizePhone(uData.linked_phone as string | undefined)
+      : normalizePhone(order.customer_phone as string | undefined);
     const customerRef =
       phone.length >= 9 ? db.collection("customers").doc(phone) : null;
     const customerSnap = customerRef ? await fTx.get(customerRef) : null;
@@ -160,13 +162,18 @@ export async function confirmMerchOrderPaidTransaction(
 
     if (shouldAward && netPaid > 0 && (customerRef || userRef)) {
       const cData = customerSnap?.exists ? customerSnap.data() || {} : {};
-      const prevSpend = Math.max(0, Number(cData.total_spend ?? cData.totalSpend ?? 0));
-      const prevPoints = Math.max(
-        0,
-        customerSnap?.exists
-          ? Number(cData.points ?? 0)
-          : Number(uData.points_balance ?? 0)
-      );
+      const useCustomerDoc = Boolean(customerRef);
+      const prevSpend = useCustomerDoc
+        ? Math.max(0, Number(cData.total_spend ?? cData.totalSpend ?? 0))
+        : Math.max(0, Number(uData.unlinked_spend ?? 0));
+      const prevPoints = useCustomerDoc
+        ? Math.max(
+            0,
+            customerSnap?.exists
+              ? Number(cData.points ?? 0)
+              : Number(uData.points_balance ?? 0)
+          )
+        : Math.max(0, Number(uData.points_balance ?? 0));
       const { earnRate } = getTierAndRate(prevSpend);
       earnedPoints = Math.round(netPaid * earnRate);
       const newSpend = prevSpend + netPaid;
@@ -198,14 +205,14 @@ export async function confirmMerchOrderPaidTransaction(
       }
 
       if (userRef) {
-        fTx.set(
-          userRef,
-          {
-            points_balance: newPoints,
-            updated_at: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
+        const userPatch: Record<string, unknown> = {
+          points_balance: newPoints,
+          updated_at: FieldValue.serverTimestamp(),
+        };
+        if (!useCustomerDoc) {
+          userPatch.unlinked_spend = newSpend;
+        }
+        fTx.set(userRef, userPatch, { merge: true });
       }
 
       fTx.set(db.collection("loyalty_transactions").doc(), {

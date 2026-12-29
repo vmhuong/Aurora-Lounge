@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
@@ -63,7 +64,19 @@ export async function POST(req: Request) {
       ? body.occasions.map((x: unknown) => String(x)).slice(0, 10)
       : [];
     const note = String(body.note || "").trim().slice(0, 500);
-    const userUid = String(body.user_uid || "").trim().slice(0, 128);
+    // SECURITY: NEVER trust client-supplied body.user_uid — derive strictly from verified Bearer token
+    let userUid = "";
+    const authHeader = req.headers.get("authorization") || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (idToken) {
+      try {
+        const { adminAuth } = await getAdminServices();
+        const decoded = await adminAuth.verifyIdToken(idToken);
+        userUid = decoded.uid;
+      } catch {
+        userUid = "";
+      }
+    }
 
     if (!customerName || cleanPhone.length < 9) {
       return NextResponse.json(
@@ -74,6 +87,19 @@ export async function POST(req: Request) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
       return NextResponse.json(
         { error: "Ngày hoặc giờ đặt bàn không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    // Validate calendar date round-trip (reject impossible dates like 2026-02-31)
+    const [yy, mm, dd] = date.split("-").map(Number);
+    const checkDate = new Date(Date.UTC(yy, mm - 1, dd));
+    if (
+      checkDate.getUTCFullYear() !== yy ||
+      checkDate.getUTCMonth() + 1 !== mm ||
+      checkDate.getUTCDate() !== dd
+    ) {
+      return NextResponse.json(
+        { error: "Ngày đặt bàn không tồn tại trên lịch. Vui lòng kiểm tra lại." },
         { status: 400 }
       );
     }
@@ -125,11 +151,15 @@ export async function POST(req: Request) {
         }
       } catch (cfErr) {
         console.warn("Turnstile verification network error:", cfErr);
+        return NextResponse.json(
+          { error: "Dịch vụ xác minh chống spam tạm thời gián đoạn. Vui lòng thử lại sau." },
+          { status: 503 }
+        );
       }
     }
 
     const { adminDb: db } = await getAdminServices();
-    const code = `BK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const code = `BK-${crypto.randomInt(100000, 1000000)}`;
     const reqMins = toMinutes(time);
     const targetTables = tableIds.length > 0 ? tableIds : [""];
     const bookingRefs = targetTables.map(() => db.collection("bookings").doc());
@@ -187,9 +217,15 @@ export async function POST(req: Request) {
         await tx.get(lockRef);
         lockRefs.push({ tId, ref: lockRef });
 
-        // 3a. Live POS table lock & dining status check
+        // 3a. Live POS table existence, lock & dining status check
         const tableSnap = await tx.get(db.collection("tables").doc(tId));
-        if (tableSnap.exists) {
+        if (!tableSnap.exists) {
+          throw Object.assign(
+            new Error(`Bàn ${tId} không tồn tại trong hệ thống. Vui lòng chọn bàn hợp lệ!`),
+            { status: 400 }
+          );
+        }
+        {
           const tData = tableSnap.data() || {};
           if (
             checkTableBookingLocked(

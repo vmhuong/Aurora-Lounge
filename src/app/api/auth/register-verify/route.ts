@@ -1,21 +1,11 @@
-import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { getClientIp, getRateLimiter, getRedis } from "@/lib/redis";
+import { safeEqualString, signOtpPayload } from "@/lib/otp-crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const OTP_SECRET =
-  process.env.OTP_SECRET ||
-  process.env.SMTP_PASS ||
-  process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
-  "aurora-register-otp-fallback";
-
-function signOtpPayload(data: string): string {
-  return crypto.createHash("sha256").update(`${OTP_SECRET}|reg|${data}`).digest("hex");
-}
 
 export async function POST(req: Request) {
   try {
@@ -54,6 +44,7 @@ export async function POST(req: Request) {
     if (
       parsed.email !== email ||
       !parsed.nonce ||
+      !/^[a-f0-9]{16,48}$/i.test(parsed.nonce) ||
       !parsed.sig ||
       !parsed.expiresAt ||
       Date.now() > Number(parsed.expiresAt)
@@ -61,34 +52,71 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Mã OTP đã hết hạn. Vui lòng gửi lại mã mới." }, { status: 400 });
     }
 
-    const expectedSig = signOtpPayload(`${email}|${otp}|${parsed.expiresAt}|${parsed.nonce}`);
-    if (expectedSig !== parsed.sig) {
-      return NextResponse.json({ error: "Mã OTP không chính xác. Vui lòng kiểm tra lại." }, { status: 400 });
-    }
+    const expectedSig = signOtpPayload(`reg|${email}|${otp}|${parsed.expiresAt}|${parsed.nonce}`);
+    const sigMatches = safeEqualString(expectedSig, parsed.sig);
 
     const { adminAuth, adminDb } = await getAdminServices();
 
-    // Enforce one-time use via Redis or Firestore
+    // Enforce single-use + max 5 wrong attempts via Redis or atomic Firestore transaction
     const redis = getRedis();
     if (redis) {
-      const stored = await redis.get<string>(`reg_otp:${parsed.nonce}`);
-      if (!stored || stored !== expectedSig) {
+      const key = `reg_otp:${parsed.nonce}`;
+      const raw = await redis.get<string | { sig: string; attempts: number }>(key);
+      if (!raw) {
         return NextResponse.json(
           { error: "Mã OTP đã được sử dụng hoặc hết hạn. Vui lòng gửi lại mã mới." },
           { status: 400 }
         );
       }
-      await redis.del(`reg_otp:${parsed.nonce}`);
+      const record =
+        typeof raw === "string"
+          ? raw.startsWith("{")
+            ? (JSON.parse(raw) as { sig: string; attempts: number })
+            : { sig: raw, attempts: 0 }
+          : raw;
+      if (Number(record.attempts || 0) >= 5) {
+        await redis.del(key);
+        return NextResponse.json(
+          { error: "Bạn nhập sai OTP quá 5 lần. Vui lòng yêu cầu mã mới." },
+          { status: 429 }
+        );
+      }
+      if (!sigMatches || !safeEqualString(String(record.sig || ""), expectedSig)) {
+        await redis.set(
+          key,
+          JSON.stringify({ sig: record.sig, attempts: Number(record.attempts || 0) + 1 }),
+          { ex: 600 }
+        );
+        return NextResponse.json(
+          { error: "Mã OTP không chính xác. Vui lòng kiểm tra lại." },
+          { status: 400 }
+        );
+      }
+      await redis.del(key);
     } else {
       const docRef = adminDb.collection("register_otps").doc(parsed.nonce);
-      const snap = await docRef.get();
-      if (!snap.exists || snap.data()?.used === true || snap.data()?.sig !== expectedSig) {
-        return NextResponse.json(
-          { error: "Mã OTP đã được sử dụng hoặc hết hạn. Vui lòng gửi lại mã mới." },
-          { status: 400 }
-        );
+      const txResult = await adminDb.runTransaction(async (tx) => {
+        const snap = await tx.get(docRef);
+        if (!snap.exists) return { status: 400, error: "Mã OTP đã hết hạn. Vui lòng gửi lại mã mới." };
+        const d = snap.data() || {};
+        if (d.used === true || Number(d.expires_at || 0) < Date.now()) {
+          return { status: 400, error: "Mã OTP đã được sử dụng hoặc hết hạn. Vui lòng gửi lại mã mới." };
+        }
+        const attempts = Number(d.attempts || 0);
+        if (attempts >= 5) {
+          tx.update(docRef, { used: true, updated_at: FieldValue.serverTimestamp() });
+          return { status: 429, error: "Bạn nhập sai OTP quá 5 lần. Vui lòng yêu cầu mã mới." };
+        }
+        if (!sigMatches || !safeEqualString(String(d.sig || ""), expectedSig)) {
+          tx.update(docRef, { attempts: attempts + 1, updated_at: FieldValue.serverTimestamp() });
+          return { status: 400, error: "Mã OTP không chính xác. Vui lòng kiểm tra lại." };
+        }
+        tx.update(docRef, { used: true, used_at: FieldValue.serverTimestamp() });
+        return { status: 200, error: "" };
+      });
+      if (txResult.status !== 200) {
+        return NextResponse.json({ error: txResult.error }, { status: txResult.status });
       }
-      await docRef.update({ used: true, used_at: FieldValue.serverTimestamp() });
     }
 
     // Create verified Firebase Auth account immediately (emailVerified: true!)
@@ -130,7 +158,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("register-verify error:", err);
     return NextResponse.json(
-      { error: "Không thể hoàn tất tạo tài khoản lúc này. Vui lòng thử lại." },
+      { error: "Không thể hoàn tất đăng ký lúc này. Vui lòng thử lại." },
       { status: 500 }
     );
   }

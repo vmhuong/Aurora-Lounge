@@ -61,6 +61,46 @@ export async function POST(req: Request) {
     if (!v) {
       return NextResponse.json({ error: "Không tìm thấy mã ưu đãi này." }, { status: 404 });
     }
+
+    // SECURITY: Verify ownership BEFORE revealing voucher status/scope/expiry (prevents oracle)
+    if (v.owner_only === true && (v.target_uid || v.target_email || v.target_phone)) {
+      const authHeader = req.headers.get("authorization") || "";
+      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!idToken) {
+        return NextResponse.json(
+          { error: "Mã ưu đãi này dành riêng cho chính chủ. Vui lòng đăng nhập đúng tài khoản đã nhận mã." },
+          { status: 403 }
+        );
+      }
+      try {
+        const { adminAuth } = await getAdminServices();
+        const decoded = await adminAuth.verifyIdToken(idToken);
+        let linkedPhone = "";
+        if (v.target_phone) {
+          const uSnap = await db.collection("users").doc(decoded.uid).get();
+          const rawLinked = uSnap.exists ? uSnap.data()?.linked_phone : "";
+          linkedPhone = String(rawLinked || "").replace(/\D/g, "");
+        }
+        const targetPhoneNorm = String(v.target_phone || "").replace(/\D/g, "");
+        const matchUid = v.target_uid && decoded.uid === String(v.target_uid);
+        const matchEmail =
+          v.target_email &&
+          String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase();
+        const matchPhone = targetPhoneNorm && linkedPhone && targetPhoneNorm === linkedPhone;
+        if (!matchUid && !matchEmail && !matchPhone) {
+          return NextResponse.json(
+            { error: "Mã ưu đãi này chỉ dành riêng cho tài khoản chính chủ đã nhận mã." },
+            { status: 403 }
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          { error: "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại để áp dụng mã chính chủ." },
+          { status: 401 }
+        );
+      }
+    }
+
     if (v.status !== "available") {
       return NextResponse.json(
         { error: "Mã ưu đãi này đã được sử dụng hoặc tạm khóa." },
@@ -99,37 +139,6 @@ export async function POST(req: Request) {
         : 0;
     if (validToMs > 0 && Date.now() > validToMs) {
       return NextResponse.json({ error: "Mã ưu đãi đã hết hạn." }, { status: 400 });
-    }
-
-    // Kiểm tra chính chủ nếu voucher đặt owner_only = true (VD: voucher sinh nhật)
-    if (v.owner_only === true && (v.target_uid || v.target_email)) {
-      const authHeader = req.headers.get("authorization") || "";
-      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      if (!idToken) {
-        return NextResponse.json(
-          { error: "Mã ưu đãi này dành riêng cho chính chủ. Vui lòng đăng nhập đúng tài khoản đã nhận mã." },
-          { status: 403 }
-        );
-      }
-      try {
-        const { adminAuth } = await getAdminServices();
-        const decoded = await adminAuth.verifyIdToken(idToken);
-        const matchUid = v.target_uid && decoded.uid === String(v.target_uid);
-        const matchEmail =
-          v.target_email &&
-          String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase();
-        if (!matchUid && !matchEmail) {
-          return NextResponse.json(
-            { error: "Mã ưu đãi này chỉ dành riêng cho tài khoản chính chủ đã nhận mã." },
-            { status: 403 }
-          );
-        }
-      } catch {
-        return NextResponse.json(
-          { error: "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại để áp dụng mã chính chủ." },
-          { status: 401 }
-        );
-      }
     }
 
     const minBill = Number(v.min_bill) || 0;

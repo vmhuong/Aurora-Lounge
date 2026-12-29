@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
@@ -5,9 +6,13 @@ import { normalizePhone } from "@/lib/format";
 import { getTierAndRate } from "@/lib/merch-loyalty";
 import { findActiveStaffByPhone } from "@/lib/staff-privilege";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
+import { safeEqualString } from "@/lib/otp-crypto";
+import { normalizePosTableCode, verifyTableQrToken } from "@/lib/table-secrets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const PIN_SALT = "AURORA_PIN_SALT_2026_";
 
 const ALLOWED_ORIGINS = new Set([
   "https://qr-ordering-system-1b7d4.web.app",
@@ -16,10 +21,12 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const isLocal = Boolean(
+    origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+  );
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     Vary: "Origin",
   };
   if (origin && (ALLOWED_ORIGINS.has(origin) || isLocal)) {
@@ -28,16 +35,34 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return headers;
 }
 
+function hashStaffPin(pin: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(PIN_SALT + String(pin || "").trim())
+    .digest("hex");
+}
+
+function maskCustomerName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return fullName;
+  const last = parts[parts.length - 1];
+  return `${parts[0]} ${parts.slice(1, -1).map((p) => `${p[0]}.`).join(" ")} ${last}`.replace(/\s+/g, " ");
+}
+
 export async function OPTIONS(req: Request) {
-  return new NextResponse(null, { status: 204, headers: corsHeaders(req.headers.get("origin")) });
+  return new NextResponse(null, {
+    status: 204,
+    headers: corsHeaders(req.headers.get("origin")),
+  });
 }
 
 export async function POST(req: Request) {
   const headers = corsHeaders(req.headers.get("origin"));
   try {
+    const ip = getClientIp(req);
     const rl = getRateLimiter("pos-attach-member", 10, "10 m");
     if (rl) {
-      const { success } = await rl.limit(getClientIp(req));
+      const { success } = await rl.limit(ip);
       if (!success) {
         return NextResponse.json(
           { error: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút." },
@@ -46,13 +71,11 @@ export async function POST(req: Request) {
       }
     }
 
-    const body = await req.json();
-    const cleanTable = String(body?.tableId || "")
-      .trim()
-      .replace(/^(BÀN|BAN|TABLE|table_)\s*/i, "")
-      .toUpperCase();
-    const qrToken = String(body?.qrToken || "").trim();
-    const phone = normalizePhone(body?.phone);
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const cleanTable = normalizePosTableCode(body.tableId);
+    const qrToken = String(body.qrToken || body.token || "").trim();
+    const phone = normalizePhone(String(body.phone || ""));
+    const staffPin = String(body.staffPin || "").trim();
 
     if (!cleanTable || phone.length < 9 || phone.length > 12) {
       return NextResponse.json(
@@ -61,25 +84,96 @@ export async function POST(req: Request) {
       );
     }
 
-    const { adminDb: db } = await getAdminServices();
+    const { adminAuth, adminDb: db } = await getAdminServices();
+
+    // Check optional Bearer token (Staff or authenticated Web 2 Member)
+    const authHeader = req.headers.get("authorization") || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    let isVerifiedStaffCaller = false;
+    let verifiedMemberPhone = "";
+    if (idToken) {
+      try {
+        const decoded = await adminAuth.verifyIdToken(idToken);
+        isVerifiedStaffCaller =
+          decoded.staff === true || decoded.manager === true || decoded.admin === true;
+        if (!isVerifiedStaffCaller) {
+          const uSnap = await db.collection("users").doc(decoded.uid).get();
+          verifiedMemberPhone = uSnap.exists
+            ? normalizePhone(uSnap.data()?.linked_phone as string | undefined)
+            : "";
+        }
+      } catch {}
+    }
+
     const tableRef = db.collection("tables").doc(cleanTable);
     const tableSnap = await tableRef.get();
     if (!tableSnap.exists) {
       return NextResponse.json({ error: "Không tìm thấy thông tin bàn." }, { status: 404, headers });
     }
 
+    // Fail-closed QR token check (bypassed only by verified staff caller)
+    if (!isVerifiedStaffCaller) {
+      const ok = await verifyTableQrToken(db, cleanTable, qrToken);
+      if (!ok) {
+        return NextResponse.json(
+          { error: "Phiên QR bàn không hợp lệ. Vui lòng quét lại mã QR trên bàn." },
+          { status: 403, headers }
+        );
+      }
+    }
+
     const tData = tableSnap.data() || {};
-    const expectedToken = String(tData.qr_token || "").trim();
-    if (expectedToken && expectedToken !== qrToken) {
+    const existingAttached = tData.attached_customer as Record<string, unknown> | null | undefined;
+    const existingPhone = existingAttached ? normalizePhone(String(existingAttached.phone || "")) : "";
+    if (!isVerifiedStaffCaller && existingPhone && existingPhone !== phone) {
       return NextResponse.json(
-        { error: "Phiên QR bàn không hợp lệ. Vui lòng quét lại mã QR trên bàn." },
-        { status: 403, headers }
+        {
+          error:
+            "Bàn này đã được gắn tài khoản thành viên khác. Vui lòng nhờ nhân viên hỗ trợ nếu cần đổi tài khoản.",
+        },
+        { status: 409, headers }
       );
     }
 
-    // 1. Check active staff privilege FIRST (Staff Card: -20%, no points)
+    // 1. Active Staff privilege (-20%): MUST verify staff Bearer token OR matching staff PIN!
     const activeStaff = await findActiveStaffByPhone(db, phone);
     if (activeStaff) {
+      if (!isVerifiedStaffCaller) {
+        if (!staffPin) {
+          return NextResponse.json(
+            {
+              requiresStaffPin: true,
+              error:
+                "SĐT này thuộc tài khoản nhân viên Aurora (-20%). Vui lòng nhập mã PIN nhân viên để xác thực.",
+            },
+            { status: 401, headers }
+          );
+        }
+        const pinRl = getRateLimiter("pos-staff-pin", 5, "10 m");
+        if (pinRl) {
+          const { success } = await pinRl.limit(`${ip}:${phone}`);
+          if (!success) {
+            return NextResponse.json(
+              { error: "Bạn nhập sai mã PIN quá nhiều lần. Vui lòng đợi 10 phút." },
+              { status: 429, headers }
+            );
+          }
+        }
+        const staffDoc = await db.collection("staff").doc(activeStaff.id).get();
+        const sd = staffDoc.exists ? staffDoc.data() || {} : {};
+        const inputHash = hashStaffPin(staffPin);
+        const okHash = Boolean(sd.pin_hash && safeEqualString(String(sd.pin_hash), inputHash));
+        const okPlain =
+          (sd.pin !== undefined && sd.pin !== null && String(sd.pin) !== "" && safeEqualString(String(sd.pin), staffPin)) ||
+          (sd.password !== undefined && sd.password !== null && String(sd.password) !== "" && safeEqualString(String(sd.password), staffPin));
+        if (!okHash && !okPlain) {
+          return NextResponse.json(
+            { requiresStaffPin: true, error: "Mã PIN nhân viên không chính xác." },
+            { status: 401, headers }
+          );
+        }
+      }
+
       await tableRef.set(
         {
           attached_customer: {
@@ -127,7 +221,10 @@ export async function POST(req: Request) {
 
     if (!custDoc.exists) {
       return NextResponse.json(
-        { error: "SĐT chưa đăng ký thành viên Aurora. Bạn có thể đăng ký miễn phí tại quầy hoặc trên website Aurora." },
+        {
+          error:
+            "SĐT chưa đăng ký thành viên Aurora. Bạn có thể đăng ký miễn phí tại quầy hoặc trên website Aurora.",
+        },
         { status: 404, headers }
       );
     }
@@ -137,6 +234,8 @@ export async function POST(req: Request) {
     const points = Math.max(0, Number(c.points ?? 0));
     const { tier, label: tierLabel } = getTierAndRate(totalSpend);
     const custName = String(c.name || "Thành viên Aurora").trim();
+    const canViewPrivatePoints =
+      isVerifiedStaffCaller || (Boolean(verifiedMemberPhone) && verifiedMemberPhone === phone);
 
     await tableRef.set(
       {
@@ -158,10 +257,10 @@ export async function POST(req: Request) {
       {
         ok: true,
         member: {
-          name: custName,
+          name: canViewPrivatePoints ? custName : maskCustomerName(custName),
           tier,
           tierLabel,
-          points,
+          ...(canViewPrivatePoints ? { points } : {}),
         },
       },
       { headers }

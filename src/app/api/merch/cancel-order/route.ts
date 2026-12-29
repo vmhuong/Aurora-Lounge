@@ -5,6 +5,8 @@ import { getRateLimiter } from "@/lib/redis";
 import { normalizePhone } from "@/lib/format";
 import { escapeHtml, sendAuroraMail, wrapAuroraEmailHtml } from "@/lib/mailer";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
+import { validateAndApplyStockDelta } from "@/lib/merch-stock";
+import { getTierAndRate } from "@/lib/merch-loyalty";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,6 +80,8 @@ export async function POST(req: Request) {
     let refundedStock = false;
     let refundedVoucher = "";
     let refundedPoints = 0;
+    let clawedBackPoints = 0;
+    let clawbackDeficit = 0;
     let orderCode = orderId;
     let customerEmail = "";
     let customerName = "Quý khách";
@@ -149,14 +153,23 @@ export async function POST(req: Request) {
       const ptsUsed = Math.max(0, Number(order.points_used) || 0);
       const shouldRefundPoints =
         ptsUsed > 0 && order.points_deducted === true && !order.points_refunded && Boolean(order.uid);
-      const userRef = shouldRefundPoints ? db.collection("users").doc(String(order.uid)) : null;
+      const earnedToClawback =
+        order.points_awarded === true && order.points_clawed_back !== true
+          ? Math.max(0, Number(order.points_earned || 0))
+          : 0;
+      const shouldClawback =
+        order.points_awarded === true && order.points_clawed_back !== true && Boolean(order.uid || order.customer_phone);
+      const needUserRead = Boolean((shouldRefundPoints || shouldClawback) && order.uid);
+      const userRef = needUserRead ? db.collection("users").doc(String(order.uid)) : null;
       const userSnap = userRef ? await tx.get(userRef) : null;
 
       const linkedPhone = userSnap?.exists
         ? normalizePhone(userSnap.data()?.linked_phone as string | undefined)
+        : !order.uid
+        ? normalizePhone(order.customer_phone as string | undefined)
         : "";
       const customerRef =
-        shouldRefundPoints && linkedPhone.length >= 9
+        (shouldRefundPoints || shouldClawback) && linkedPhone.length >= 9
           ? db.collection("customers").doc(linkedPhone)
           : null;
       const customerSnap = customerRef ? await tx.get(customerRef) : null;
@@ -167,58 +180,28 @@ export async function POST(req: Request) {
           const pSnap = productSnaps[idx];
           if (!pSnap.exists) return;
           const pData = pSnap.data() || {};
-          let totalAdd = 0;
-
-          const combos = Array.isArray(pData.variant_combos)
-            ? pData.variant_combos.map((c: Record<string, unknown>) => ({ ...c }))
-            : null;
-          const groups = Array.isArray(pData.option_groups)
-            ? pData.option_groups.map((g: Record<string, unknown>) => ({
-                ...g,
-                values: Array.isArray(g.values)
-                  ? (g.values as Array<Record<string, unknown>>).map((v) => ({ ...v }))
-                  : [],
-              }))
-            : null;
-
-          for (const line of lines) {
-            totalAdd += line.qty;
-            const vNorm = normKey(line.variant);
-            if (!vNorm) continue;
-            if (combos && combos.length > 0) {
-              const matchCombo = combos.find((c) => normKey(c.key) === vNorm);
-              if (matchCombo && matchCombo.stock !== undefined && matchCombo.stock !== "") {
-                matchCombo.stock = (Number(matchCombo.stock) || 0) + line.qty;
-                continue;
-              }
-            }
-            if (groups && groups.length > 0) {
-              const parts = vNorm.split("·").map((s) => s.trim()).filter(Boolean);
-              for (const g of groups) {
-                const matchVal = g.values.find(
-                  (v) => parts.includes(normKey(v.label)) || normKey(v.label) === vNorm
-                );
-                if (matchVal && matchVal.stock !== undefined && matchVal.stock !== "") {
-                  matchVal.stock = (Number(matchVal.stock) || 0) + line.qty;
-                }
-              }
-            }
+          const stockRes = validateAndApplyStockDelta(
+            pData,
+            lines,
+            "refund",
+            String(pData.name || "sản phẩm")
+          );
+          if (stockRes.ok && Object.keys(stockRes.patch).length > 0) {
+            tx.update(pSnap.ref, {
+              ...stockRes.patch,
+              updated_at: FieldValue.serverTimestamp(),
+            });
           }
-
-          const patch: Record<string, unknown> = {
-            stock: (Number(pData.stock) || 0) + totalAdd,
-            updated_at: FieldValue.serverTimestamp(),
-          };
-          if (combos && combos.length > 0) patch.variant_combos = combos;
-          if (groups && groups.length > 0) patch.option_groups = groups;
-          tx.update(pSnap.ref, patch);
         });
         refundedStock = true;
       }
 
       if (vRef && vSnap && vSnap.exists) {
         const vd = vSnap.data() || {};
-        if (vd.status === "applied" || vd.status === "used") {
+        if (
+          (vd.status === "applied" || vd.status === "used") &&
+          String(vd.used_by_order || "") === orderCode
+        ) {
           tx.update(vRef, {
             status: "available",
             used_by_order: FieldValue.delete(),
@@ -232,40 +215,84 @@ export async function POST(req: Request) {
         }
       }
 
-      if (shouldRefundPoints && userRef) {
-        const currPts =
-          customerSnap && customerSnap.exists
-            ? Math.max(0, Number(customerSnap.data()?.points ?? 0))
-            : Math.max(0, Number(userSnap?.data()?.points_balance ?? 0));
-        const nextPts = currPts + ptsUsed;
+      if (shouldRefundPoints || shouldClawback) {
+        const useCustDoc = Boolean(customerRef && customerSnap && customerSnap.exists);
+        const currPts = useCustDoc
+          ? Math.max(0, Number(customerSnap!.data()?.points ?? 0))
+          : Math.max(0, Number(userSnap?.data()?.points_balance ?? 0));
+        const currSpend = useCustDoc
+          ? Math.max(0, Number(customerSnap!.data()?.total_spend ?? customerSnap!.data()?.totalSpend ?? 0))
+          : Math.max(0, Number(userSnap?.data()?.unlinked_spend ?? 0));
+        const spendToRevert = shouldClawback
+          ? Math.max(0, Number(order.total || 0) - Number(order.shipping_fee || 0))
+          : 0;
 
-        tx.set(
-          userRef,
-          { points_balance: nextPts, updated_at: FieldValue.serverTimestamp() },
-          { merge: true }
-        );
-        if (customerRef && customerSnap && customerSnap.exists) {
-          tx.update(customerRef, {
+        const afterRefund = currPts + (shouldRefundPoints ? ptsUsed : 0);
+        const rawAfterClawback = afterRefund - earnedToClawback;
+        const deficit = rawAfterClawback < 0 ? Math.abs(rawAfterClawback) : 0;
+        const nextPts = Math.max(0, rawAfterClawback);
+        const nextSpend = Math.max(0, currSpend - spendToRevert);
+        const { tier: nextTier } = getTierAndRate(nextSpend);
+
+        if (userRef) {
+          const userPatch: Record<string, unknown> = {
+            points_balance: nextPts,
+            updated_at: FieldValue.serverTimestamp(),
+          };
+          if (!useCustDoc && shouldClawback) {
+            userPatch.unlinked_spend = nextSpend;
+          }
+          tx.set(userRef, userPatch, { merge: true });
+        }
+        if (useCustDoc && customerRef) {
+          const custPatch: Record<string, unknown> = {
             points: nextPts,
             last_active: FieldValue.serverTimestamp(),
-          });
+          };
+          if (shouldClawback) {
+            custPatch.total_spend = nextSpend;
+            custPatch.tier = nextTier;
+          }
+          tx.update(customerRef, custPatch);
         }
-        tx.set(db.collection("loyalty_transactions").doc(), {
-          customer_id: linkedPhone || String(order.uid),
-          customer_name: String(order.customer_name || ""),
-          customer_phone: linkedPhone || String(order.customer_phone || ""),
-          uid: String(order.uid),
-          type: "merch_refund",
-          order_code: orderCode,
-          table_name: `Hoàn điểm hủy đơn #${orderCode}`,
-          bill_total: 0,
-          net_paid: 0,
-          points_used: 0,
-          points_earned: ptsUsed,
-          points_balance: nextPts,
-          created_at: FieldValue.serverTimestamp(),
-        });
-        refundedPoints = ptsUsed;
+
+        if (shouldRefundPoints) {
+          tx.set(db.collection("loyalty_transactions").doc(), {
+            customer_id: linkedPhone || String(order.uid),
+            customer_name: String(order.customer_name || ""),
+            customer_phone: linkedPhone || String(order.customer_phone || ""),
+            uid: String(order.uid),
+            type: "merch_refund",
+            order_code: orderCode,
+            table_name: `Hoàn điểm hủy đơn #${orderCode}`,
+            bill_total: 0,
+            net_paid: 0,
+            points_used: 0,
+            points_earned: ptsUsed,
+            points_balance: afterRefund,
+            created_at: FieldValue.serverTimestamp(),
+          });
+          refundedPoints = ptsUsed;
+        }
+        if (shouldClawback && (earnedToClawback > 0 || spendToRevert > 0)) {
+          tx.set(db.collection("loyalty_transactions").doc(), {
+            customer_id: linkedPhone || String(order.uid || ""),
+            customer_name: String(order.customer_name || ""),
+            customer_phone: linkedPhone || String(order.customer_phone || ""),
+            uid: order.uid ? String(order.uid) : null,
+            type: "merch_clawback",
+            order_code: orderCode,
+            table_name: `Thu hồi điểm hủy đơn #${orderCode}${deficit > 0 ? ` (thiếu ${deficit}đ)` : ""}`,
+            bill_total: -spendToRevert,
+            net_paid: -spendToRevert,
+            points_used: earnedToClawback,
+            points_earned: 0,
+            points_balance: nextPts,
+            created_at: FieldValue.serverTimestamp(),
+          });
+          clawedBackPoints = earnedToClawback;
+          clawbackDeficit = deficit;
+        }
       }
 
       const reason =
@@ -275,6 +302,8 @@ export async function POST(req: Request) {
         status: "cancelled",
         stock_refunded: order.stock_reserved ? true : Boolean(order.stock_refunded),
         points_refunded: shouldRefundPoints ? true : Boolean(order.points_refunded),
+        points_clawed_back: shouldClawback ? true : Boolean(order.points_clawed_back),
+        ...(clawbackDeficit > 0 ? { points_clawback_deficit: clawbackDeficit } : {}),
         cancel_reason: reason,
         cancelled_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),
@@ -283,7 +312,7 @@ export async function POST(req: Request) {
       tx.set(db.collection("audit_logs").doc(), {
         action: isStaff ? "MERCH_ORDER_CANCEL" : "MERCH_ORDER_CUSTOMER_CANCEL",
         category: "MERCH",
-        details: `Hủy đơn Mer #${orderCode} — Lý do: ${reason}${refundedVoucher ? ` · Hoàn mã ${refundedVoucher}` : ""}${refundedPoints > 0 ? ` · Hoàn ${refundedPoints.toLocaleString("vi-VN")} điểm` : ""}`,
+        details: `Hủy đơn Mer #${orderCode} — Lý do: ${reason}${refundedVoucher ? ` · Hoàn mã ${refundedVoucher}` : ""}${refundedPoints > 0 ? ` · Hoàn ${refundedPoints.toLocaleString("vi-VN")} điểm` : ""}${clawedBackPoints > 0 ? ` · Thu hồi ${clawedBackPoints.toLocaleString("vi-VN")} điểm${clawbackDeficit > 0 ? ` (THIẾU ${clawbackDeficit.toLocaleString("vi-VN")} điểm cần khấu trừ tiền hoàn!)` : ""}` : ""}`,
         actor_name: isStaff ? String(decoded.name || decoded.email || "Admin") : String(order.customer_name || decoded.email || "Khách hàng"),
         actor_username: String(decoded.email || decoded.uid),
         actor_role: isStaff ? "admin" : "customer",
@@ -295,6 +324,8 @@ export async function POST(req: Request) {
           refunded_stock: refundedStock,
           refunded_voucher: refundedVoucher || null,
           refunded_points: refundedPoints,
+          clawed_back_points: clawedBackPoints,
+          clawback_deficit: clawbackDeficit,
         },
         created_at: FieldValue.serverTimestamp(),
         timestamp_ms: Date.now(),
@@ -303,6 +334,14 @@ export async function POST(req: Request) {
 
     const finalOutcome = outcome as "cancelled" | "cancel_requested";
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://aurora-lounge.vercel.app").replace(/\/+$/, "");
+    if (clawbackDeficit > 0) {
+      await sendTelegramAlert(
+        `🚨 <b>Cảnh báo thiếu điểm thu hồi khi hủy đơn #${escapeTelegramHtml(orderCode)}</b>\n` +
+          `• Khách: ${escapeTelegramHtml(customerName)}\n` +
+          `• Điểm cần thu hồi: ${clawedBackPoints.toLocaleString("vi-VN")}đ\n` +
+          `• Thiếu hụt (đã tiêu trước đó): <b>${clawbackDeficit.toLocaleString("vi-VN")}đ</b> — vui lòng khấu trừ khi hoàn tiền!`
+      );
+    }
     if (finalOutcome === "cancel_requested") {
       await sendTelegramAlert(
         `⚠️ <b>Khách yêu cầu hủy đơn đã CK #${escapeTelegramHtml(orderCode)}</b>\n` +

@@ -69,24 +69,45 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Thiếu orderId hoặc trạng thái không hợp lệ." }, { status: 400, headers });
     }
 
-    const orderRef = db.collection("merch_orders").doc(orderId);
-    const orderSnap = await orderRef.get();
-    if (!orderSnap.exists) {
-      return NextResponse.json({ error: "Không tìm thấy đơn hàng." }, { status: 404, headers });
-    }
-
-    const order = orderSnap.data() || {};
-    const orderCode = String(order.order_code || orderId);
-    const patch: Record<string, unknown> = {
-      status: nextStatus,
-      updated_at: FieldValue.serverTimestamp(),
+    const ALLOWED_TRANSITIONS: Record<string, Set<string>> = {
+      paid: new Set(["packing", "shipping", "completed"]),
+      packing: new Set(["shipping", "completed"]),
+      shipping: new Set(["completed"]),
     };
-    if (shippingCarrier) patch.shipping_carrier = shippingCarrier;
-    if (trackingCode) patch.tracking_code = trackingCode;
-    if (nextStatus === "shipping") patch.shipped_at = FieldValue.serverTimestamp();
-    if (nextStatus === "completed") patch.completed_at = FieldValue.serverTimestamp();
 
-    await orderRef.update(patch);
+    const orderRef = db.collection("merch_orders").doc(orderId);
+    let order: Record<string, unknown> = {};
+    let orderCode = orderId;
+    let prevStatus = "";
+
+    await db.runTransaction(async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists) {
+        throw Object.assign(new Error("Không tìm thấy đơn hàng."), { status: 404 });
+      }
+      order = orderSnap.data() || {};
+      orderCode = String(order.order_code || orderId);
+      prevStatus = String(order.status || "");
+
+      const allowed = ALLOWED_TRANSITIONS[prevStatus];
+      if (!allowed || !allowed.has(nextStatus)) {
+        throw Object.assign(
+          new Error(`Không thể chuyển trạng thái đơn từ "${prevStatus}" sang "${nextStatus}".`),
+          { status: 409 }
+        );
+      }
+
+      const patch: Record<string, unknown> = {
+        status: nextStatus,
+        updated_at: FieldValue.serverTimestamp(),
+      };
+      if (shippingCarrier) patch.shipping_carrier = shippingCarrier;
+      if (trackingCode) patch.tracking_code = trackingCode;
+      if (nextStatus === "shipping") patch.shipped_at = FieldValue.serverTimestamp();
+      if (nextStatus === "completed") patch.completed_at = FieldValue.serverTimestamp();
+
+      tx.update(orderRef, patch);
+    });
 
     await db.collection("audit_logs").add({
       action: "MERCH_ORDER_STATUS",
@@ -161,7 +182,9 @@ export async function POST(req: Request) {
       { headers }
     );
   } catch (err) {
-    console.error("merch/update-status error:", err);
-    return NextResponse.json({ error: "Không thể cập nhật trạng thái đơn." }, { status: 500, headers });
+    const status = (err as { status?: number })?.status || 500;
+    const message = err instanceof Error ? err.message : "Không thể cập nhật trạng thái đơn.";
+    if (status === 500) console.error("merch/update-status error:", err);
+    return NextResponse.json({ error: message }, { status, headers });
   }
 }

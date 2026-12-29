@@ -57,8 +57,14 @@ export async function POST(req: Request) {
     if (String(orderData.uid || "") !== decoded.uid) {
       return NextResponse.json({ error: "Bạn không có quyền gửi email cho đơn hàng này." }, { status: 403 });
     }
+    if (String(orderData.status || "") !== "pending_payment") {
+      return NextResponse.json(
+        { error: "Chỉ gửi lại email nhắc thanh toán cho đơn đang chờ chuyển khoản." },
+        { status: 400 }
+      );
+    }
 
-    const email = String(orderData.customer_email || decoded.email || "").trim().toLowerCase();
+    const email = String(decoded.email || "").trim().toLowerCase();
     const name = String(orderData.customer_name || "Khách hàng").trim();
     const orderCode = String(orderData.order_code || orderId || "").trim();
     const total = Number(orderData.total) || 0;

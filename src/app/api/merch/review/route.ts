@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { getRateLimiter } from "@/lib/redis";
 import {
   buildReviewDocId,
   canEditReview,
@@ -36,12 +37,84 @@ async function requireAuthUser(req: Request) {
 }
 
 /**
+ * Resolve an order item's canonical `merch_products` doc ID (handles legacy slugs/names).
+ */
+async function resolveCanonicalProductId(
+  db: FirebaseFirestore.Firestore,
+  rawId: string,
+  rawName: string
+): Promise<{ canonicalId: string; candidates: Set<string> }> {
+  const candidates = new Set<string>();
+  const cleanId = rawId.trim();
+  const cleanName = rawName.trim();
+  if (cleanId) {
+    candidates.add(cleanId);
+    if (cleanId.startsWith("prod-")) candidates.add(cleanId.slice(5));
+    else candidates.add(`prod-${cleanId}`);
+  }
+
+  try {
+    if (cleanId) {
+      const direct = await db.collection("merch_products").doc(cleanId).get();
+      if (direct.exists) {
+        const slug = String(direct.data()?.slug || "");
+        if (slug) candidates.add(slug);
+        return { canonicalId: direct.id, candidates };
+      }
+      const prefixed = !cleanId.startsWith("prod-")
+        ? await db.collection("merch_products").doc(`prod-${cleanId}`).get()
+        : null;
+      if (prefixed?.exists) {
+        const slug = String(prefixed.data()?.slug || "");
+        if (slug) candidates.add(slug);
+        return { canonicalId: prefixed.id, candidates };
+      }
+      const bySlug = await db
+        .collection("merch_products")
+        .where("slug", "==", cleanId)
+        .limit(1)
+        .get();
+      if (!bySlug.empty) {
+        candidates.add(bySlug.docs[0].id);
+        return { canonicalId: bySlug.docs[0].id, candidates };
+      }
+    }
+    if (cleanName) {
+      const byName = await db
+        .collection("merch_products")
+        .where("name", "==", cleanName)
+        .limit(1)
+        .get();
+      if (!byName.empty) {
+        candidates.add(byName.docs[0].id);
+        const slug = String(byName.docs[0].data()?.slug || "");
+        if (slug) candidates.add(slug);
+        return { canonicalId: byName.docs[0].id, candidates };
+      }
+    }
+  } catch {}
+
+  return { canonicalId: cleanId || cleanName, candidates };
+}
+
+/**
  * POST /api/merch/review
  * Create a single verified review per (orderId, productId) on a completed order.
  */
 export async function POST(req: Request) {
   try {
     const { decoded, db } = await requireAuthUser(req);
+    const rl = getRateLimiter("merch-review", 10, "10 m");
+    if (rl) {
+      const { success } = await rl.limit(decoded.uid);
+      if (!success) {
+        return NextResponse.json(
+          { error: "Bạn thao tác đánh giá quá nhanh. Vui lòng thử lại sau." },
+          { status: 429 }
+        );
+      }
+    }
+
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const orderId = String(body.orderId || "").trim();
     const productId = String(body.productId || "").trim();
@@ -57,33 +130,39 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: valid.error }, { status: 400 });
     }
 
-    // Check legacy auto-ID reviews for the same (uid, order_id, product_id)
-    const legacySnap = await db
-      .collection("merch_reviews")
-      .where("uid", "==", decoded.uid)
-      .where("order_id", "==", orderId)
-      .get();
-    if (
-      legacySnap.docs.some((d) => String(d.data()?.product_id || "").trim() === productId)
-    ) {
-      return NextResponse.json(
-        { error: "Bạn đã đánh giá sản phẩm này trong đơn hàng này rồi." },
-        { status: 409 }
-      );
-    }
-
-    const reviewId = buildReviewDocId(orderId, productId);
     const orderRef = db.collection("merch_orders").doc(orderId);
+    const orderPreSnap = await orderRef.get();
+    if (!orderPreSnap.exists) {
+      return NextResponse.json({ error: "Không tìm thấy đơn hàng." }, { status: 404 });
+    }
+    const orderPreData = orderPreSnap.data() || {};
+    const groupedPre = groupOrderReviewProducts(
+      Array.isArray(orderPreData.items) ? (orderPreData.items as OrderItemLike[]) : []
+    );
+    const matchedPre = groupedPre.find((g) => g.productId === productId);
+    const { canonicalId, candidates } = await resolveCanonicalProductId(
+      db,
+      productId,
+      matchedPre?.name || ""
+    );
+
+    const reviewId = buildReviewDocId(orderId, canonicalId);
     const revRef = db.collection("merch_reviews").doc(reviewId);
     const userRef = db.collection("users").doc(decoded.uid);
 
-    let meta = { orderCode: "", productName: productId, variant: "Tiêu chuẩn", actorName: "Khách hàng" };
+    let meta = { orderCode: "", productName: canonicalId, variant: "Tiêu chuẩn", actorName: "Khách hàng" };
 
     await db.runTransaction(async (tx) => {
-      const [orderSnap, existingSnap, userSnap] = await Promise.all([
+      const legacyQuery = db
+        .collection("merch_reviews")
+        .where("uid", "==", decoded.uid)
+        .where("order_id", "==", orderId);
+
+      const [orderSnap, existingSnap, userSnap, legacySnap] = await Promise.all([
         tx.get(orderRef),
         tx.get(revRef),
         tx.get(userRef),
+        tx.get(legacyQuery),
       ]);
 
       if (!orderSnap.exists) {
@@ -100,12 +179,20 @@ export async function POST(req: Request) {
       const grouped = groupOrderReviewProducts(
         Array.isArray(orderData.items) ? (orderData.items as OrderItemLike[]) : []
       );
-      const matched = grouped.find((g) => g.productId === productId);
+      const matched = grouped.find(
+        (g) => g.productId === productId || candidates.has(g.productId)
+      );
       if (!matched) {
         throw new HttpError(400, "Sản phẩm này không thuộc đơn hàng đã chọn.");
       }
 
-      if (existingSnap.exists) {
+      if (
+        existingSnap.exists ||
+        legacySnap.docs.some((d) => {
+          const pid = String(d.data()?.product_id || "").trim();
+          return pid === canonicalId || pid === productId || candidates.has(pid);
+        })
+      ) {
         throw new HttpError(409, "Bạn đã đánh giá sản phẩm này trong đơn hàng này rồi.");
       }
 
@@ -127,7 +214,7 @@ export async function POST(req: Request) {
         user_name: displayName,
         order_id: orderId,
         order_code: orderCode,
-        product_id: matched.productId,
+        product_id: canonicalId,
         product_name: matched.name,
         variant: matched.variantLabel,
         rating: valid.rating,
@@ -152,7 +239,7 @@ export async function POST(req: Request) {
         metadata: {
           order_id: orderId,
           order_code: meta.orderCode,
-          product_id: productId,
+          product_id: canonicalId,
           review_id: reviewId,
           rating: valid.rating,
         },
@@ -164,6 +251,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       id: reviewId,
+      product_id: canonicalId,
       edit_count: 0,
       approved: false,
     });
@@ -187,6 +275,17 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const { decoded, db } = await requireAuthUser(req);
+    const rl = getRateLimiter("merch-review", 10, "10 m");
+    if (rl) {
+      const { success } = await rl.limit(decoded.uid);
+      if (!success) {
+        return NextResponse.json(
+          { error: "Bạn thao tác đánh giá quá nhanh. Vui lòng thử lại sau." },
+          { status: 429 }
+        );
+      }
+    }
+
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const rawReviewId = String(body.reviewId || "").trim();
     const orderId = String(body.orderId || "").trim();
@@ -204,10 +303,36 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: valid.error }, { status: 400 });
     }
 
-    const targetId = rawReviewId || buildReviewDocId(orderId, productId);
-    const revRef = db.collection("merch_reviews").doc(targetId);
+    let revRef = db
+      .collection("merch_reviews")
+      .doc(rawReviewId || buildReviewDocId(orderId, productId));
 
-    let meta = { orderCode: "", productName: productId, orderId, actorName: "Khách hàng", nextEditCount: 1 };
+    // Legacy auto-ID review lookup when reviewId wasn't passed
+    if (!rawReviewId) {
+      const directCheck = await revRef.get();
+      if (!directCheck.exists) {
+        const { canonicalId, candidates } = await resolveCanonicalProductId(db, productId, "");
+        const legacySnap = await db
+          .collection("merch_reviews")
+          .where("uid", "==", decoded.uid)
+          .where("order_id", "==", orderId)
+          .get();
+        const found = legacySnap.docs.find((d) => {
+          const pid = String(d.data()?.product_id || "").trim();
+          return pid === canonicalId || pid === productId || candidates.has(pid);
+        });
+        if (found) revRef = found.ref;
+      }
+    }
+
+    let meta = {
+      orderCode: "",
+      productId,
+      productName: productId,
+      orderId,
+      actorName: "Khách hàng",
+      nextEditCount: 1,
+    };
 
     await db.runTransaction(async (tx) => {
       const revSnap = await tx.get(revRef);
@@ -229,6 +354,7 @@ export async function PATCH(req: Request) {
       const nextEditCount = currEdits + 1;
       meta = {
         orderCode: String(revData.order_code || ""),
+        productId: String(revData.product_id || productId),
         productName: String(revData.product_name || productId),
         orderId: String(revData.order_id || orderId),
         actorName: String(revData.user_name || decoded.name || "Khách hàng"),
@@ -258,8 +384,8 @@ export async function PATCH(req: Request) {
         metadata: {
           order_id: meta.orderId,
           order_code: meta.orderCode,
-          product_id: productId,
-          review_id: targetId,
+          product_id: meta.productId,
+          review_id: revRef.id,
           rating: valid.rating,
           edit_count: meta.nextEditCount,
         },
@@ -270,7 +396,7 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json({
       ok: true,
-      id: targetId,
+      id: revRef.id,
       edit_count: meta.nextEditCount,
       approved: false,
     });

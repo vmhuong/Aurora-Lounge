@@ -10,6 +10,7 @@ export interface ActiveStaffPrivilege {
   role: string;
   roleLabel: string;
   phone: string;
+  email: string;
   discountRate: number;
 }
 
@@ -47,6 +48,7 @@ export async function findActiveStaffByPhone(
       role: String(d.role || "staff").trim().toLowerCase(),
       roleLabel: getStaffRoleLabel(d.role),
       phone,
+      email: String(d.email || "").trim().toLowerCase(),
       discountRate: STAFF_DISCOUNT_RATE,
     };
   }

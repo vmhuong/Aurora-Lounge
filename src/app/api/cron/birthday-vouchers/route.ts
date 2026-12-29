@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { formatVND, normalizePhone } from "@/lib/format";
+import { escapeHtml } from "@/lib/merch-loyalty";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,7 +84,7 @@ async function isAuthorized(req: Request): Promise<{ ok: boolean; actor: string 
     try {
       const { adminAuth } = await getAdminServices();
       const decoded = await adminAuth.verifyIdToken(token);
-      if (decoded.admin === true || decoded.manager === true || decoded.staff === true) {
+      if (decoded.admin === true || decoded.manager === true) {
         return { ok: true, actor: String(decoded.email || decoded.uid) };
       }
     } catch {
@@ -127,8 +128,8 @@ function buildBirthdayHtml(params: {
   return `
     <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:28px;background:#f6f1ea;border-radius:18px;color:#161513;">
       <div style="font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#9a7b5c;font-weight:700;">Aurora Coffee &amp; Lounge</div>
-      <h2 style="margin:8px 0 12px;font-size:24px;">Chúc mừng sinh nhật ${params.name}!</h2>
-      <p style="font-size:14px;line-height:1.6;color:#4a433a;margin:0 0 18px;">${bodyMsg}</p>
+      <h2 style="margin:8px 0 12px;font-size:24px;">Chúc mừng sinh nhật ${escapeHtml(params.name)}!</h2>
+      <p style="font-size:14px;line-height:1.6;color:#4a433a;margin:0 0 18px;">${escapeHtml(bodyMsg)}</p>
       <div style="background:#161513;color:#f6f1ea;border-radius:14px;padding:22px;text-align:center;margin:20px 0;">
         <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#d4a373;font-weight:700;">Ưu đãi hạng ${params.tierLabel}</div>
         <div style="font-size:32px;font-weight:700;margin:6px 0;">Giảm ${formatVND(params.amount)}</div>

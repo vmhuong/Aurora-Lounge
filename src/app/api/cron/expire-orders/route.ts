@@ -2,25 +2,23 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
+import { validateAndApplyStockDelta } from "@/lib/merch-stock";
+import { safeEqualString } from "@/lib/otp-crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PENDING_EXPIRE_MS = 30 * 60 * 1000;
 
-function normKey(s: unknown): string {
-  return String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
 async function isAuthorized(req: Request): Promise<boolean> {
   const authHeader = req.headers.get("authorization") || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
-  // 1. Vercel Cron / external cron-job.org secret
+  // 1. Vercel Cron / external cron-job.org secret (fail closed if unset)
   const cronSecret = process.env.CRON_SECRET?.trim();
-  if (cronSecret && token && token === cronSecret) return true;
+  if (cronSecret && token && safeEqualString(token, cronSecret)) return true;
 
-  // 2. Manual trigger by authenticated Staff / Manager / Admin
+  // 2. Manual trigger by authenticated Manager / Admin (or Staff)
   if (token) {
     try {
       const { adminAuth } = await getAdminServices();
@@ -32,9 +30,6 @@ async function isAuthorized(req: Request): Promise<boolean> {
       return false;
     }
   }
-
-  // Allow Vercel internal cron header when CRON_SECRET is not configured yet
-  if (!cronSecret && req.headers.get("x-vercel-cron") === "1") return true;
 
   return false;
 }
@@ -112,64 +107,36 @@ async function runExpirePendingOrders() {
             )
           : [];
 
-        // Restore variant/combo & total stock atomically if reserved & not yet refunded
+        // Restore variant/combo/option & total stock atomically if reserved & not yet refunded
         if (shouldRefundStock) {
           productEntries.forEach(([, lines], idx) => {
             const pSnap = productSnaps[idx];
             if (!pSnap.exists) return;
             const pData = pSnap.data() || {};
-            let totalAdd = 0;
-
-            const combos = Array.isArray(pData.variant_combos)
-              ? pData.variant_combos.map((c: Record<string, unknown>) => ({ ...c }))
-              : null;
-            const groups = Array.isArray(pData.option_groups)
-              ? pData.option_groups.map((g: Record<string, unknown>) => ({
-                  ...g,
-                  values: Array.isArray(g.values)
-                    ? (g.values as Array<Record<string, unknown>>).map((v) => ({ ...v }))
-                    : [],
-                }))
-              : null;
-
-            for (const line of lines) {
-              totalAdd += line.qty;
-              const vNorm = normKey(line.variant);
-              if (!vNorm) continue;
-              if (combos && combos.length > 0) {
-                const matchCombo = combos.find((c) => normKey(c.key) === vNorm);
-                if (matchCombo && matchCombo.stock !== undefined && matchCombo.stock !== "") {
-                  matchCombo.stock = (Number(matchCombo.stock) || 0) + line.qty;
-                  continue;
-                }
-              }
-              if (groups && groups.length > 0) {
-                const parts = vNorm.split("·").map((s) => s.trim()).filter(Boolean);
-                for (const g of groups) {
-                  const matchVal = g.values.find(
-                    (v) => parts.includes(normKey(v.label)) || normKey(v.label) === vNorm
-                  );
-                  if (matchVal && matchVal.stock !== undefined && matchVal.stock !== "") {
-                    matchVal.stock = (Number(matchVal.stock) || 0) + line.qty;
-                  }
-                }
-              }
+            const res = validateAndApplyStockDelta(
+              pData,
+              lines,
+              "refund",
+              String(pData.name || "sản phẩm")
+            );
+            if (res.ok && Object.keys(res.patch).length > 0) {
+              tx.update(pSnap.ref, {
+                ...res.patch,
+                updated_at: FieldValue.serverTimestamp(),
+              });
             }
-
-            const patch: Record<string, unknown> = {
-              stock: (Number(pData.stock) || 0) + totalAdd,
-              updated_at: FieldValue.serverTimestamp(),
-            };
-            if (combos && combos.length > 0) patch.variant_combos = combos;
-            if (groups && groups.length > 0) patch.option_groups = groups;
-            tx.update(pSnap.ref, patch);
           });
         }
 
-        // Hoàn lại mã voucher (nếu đơn có áp voucher sinh nhật / voucher riêng)
+        const code = String(freshOrder.order_code || docSnap.id);
+
+        // Hoàn lại mã voucher CHỈ khi mã vẫn thuộc đúng đơn hàng này (tránh reset nhầm voucher đơn khác)
         if (vRef && vSnap && vSnap.exists) {
           const vd = vSnap.data() || {};
-          if (vd.status === "applied" || vd.status === "used") {
+          if (
+            (vd.status === "applied" || vd.status === "used") &&
+            String(vd.used_by_order || "") === code
+          ) {
             tx.update(vRef, {
               status: "available",
               used_by_order: FieldValue.delete(),
@@ -181,8 +148,6 @@ async function runExpirePendingOrders() {
             });
           }
         }
-
-        const code = String(freshOrder.order_code || docSnap.id);
 
         // Hoàn lại điểm đã trừ khi tạo đơn (nếu có)
         if (shouldRefundPoints && userRef) {

@@ -81,9 +81,11 @@ export async function POST(req: Request) {
         .filter((d) => {
           const x = d.data() || {};
           const st = String(x.status || "");
+          const primaryUid = String(primaryData.user_uid || "").trim();
+          const primaryPhone = normalizePhone(primaryData.customer_phone);
           const sameOwner =
-            String(x.user_uid || "") === String(primaryData.user_uid || "") ||
-            normalizePhone(x.customer_phone) === normalizePhone(primaryData.customer_phone);
+            (Boolean(primaryUid) && String(x.user_uid || "").trim() === primaryUid) ||
+            (primaryPhone.length >= 9 && normalizePhone(x.customer_phone) === primaryPhone);
           return sameOwner && (st === "pending_confirm" || st === "reserved");
         })
         .map((d) => d.id);
@@ -143,7 +145,7 @@ export async function POST(req: Request) {
           item.ref,
           {
             status: "cancelled",
-            cancelled_by: "customer",
+            cancelled_by: isStaff ? "staff" : "customer",
             cancelled_at: FieldValue.serverTimestamp(),
             updated_at: FieldValue.serverTimestamp(),
           },
@@ -180,11 +182,13 @@ export async function POST(req: Request) {
       cancelledTables.length > 0 ? `Bàn ${cancelledTables.join(", ")}` : "Chưa xếp bàn";
     try {
       await db.collection("audit_logs").add({
-        action: "BOOKING_CUSTOMER_CANCEL",
+        action: isStaff ? "BOOKING_STAFF_CANCEL" : "BOOKING_CUSTOMER_CANCEL",
         category: "TABLE",
-        details: `Khách tự hủy đặt bàn #${cancelledCode} (${tableSummary} · ${cancelledTimeDisplay})`,
-        actor_name: cancelledCustomerName,
-        actor_role: "customer",
+        details: `${isStaff ? "Nhân viên hủy" : "Khách tự hủy"} đặt bàn #${cancelledCode} (${tableSummary} · ${cancelledTimeDisplay})`,
+        actor_name: isStaff
+          ? String(decoded.name || decoded.email || "Staff")
+          : cancelledCustomerName,
+        actor_role: isStaff ? String(decoded.role || "staff") : "customer",
         device_source: "web2",
         metadata: {
           booking_id: bookingId,

@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
-import { claimIdempotencyKey } from "@/lib/redis";
 import { confirmMerchOrderPaidTransaction } from "@/lib/merch-loyalty";
+import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 
 function verifyWebhookApiKey(authHeader: string, expectedKey: string): boolean {
   const token = authHeader
@@ -45,23 +46,51 @@ export async function POST(req: Request) {
     const tx = await req.json();
     const content = String(tx?.content || tx?.transaction_content || tx?.description || "");
     const transferAmount = Number(tx?.transferAmount ?? tx?.amount_in ?? tx?.amount ?? 0);
-    const refNo = String(tx?.referenceCode || tx?.reference_number || tx?.id || Date.now());
+    const rawRef = String(tx?.referenceCode || tx?.reference_number || tx?.id || "").trim();
+    const refNo = rawRef || String(Date.now());
     const transferType = String(tx?.transferType || "in").toLowerCase();
+    const accountNumber = String(tx?.accountNumber || tx?.account_number || "").replace(/\s+/g, "");
 
     if (transferType !== "in" || transferAmount <= 0) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
-    // Chống xử lý trùng webhook nếu SePay gửi lại cùng referenceCode trong 24h
-    const rawRef = String(tx?.referenceCode || tx?.reference_number || tx?.id || "").trim();
-    if (rawRef) {
-      const isFirst = await claimIdempotencyKey(`sepay:${rawRef}`, 86400);
-      if (!isFirst) {
+    const { adminDb } = await getAdminServices();
+
+    // Optional bank account validation against settings/payment
+    try {
+      const paySettingsSnap = await adminDb.collection("settings").doc("payment").get();
+      if (paySettingsSnap.exists) {
+        const expectedAcc = String(
+          paySettingsSnap.data()?.account_number || paySettingsSnap.data()?.accountNo || ""
+        ).replace(/\s+/g, "");
+        if (expectedAcc && accountNumber && expectedAcc !== accountNumber) {
+          console.warn("sepay-webhook: account mismatch", { expectedAcc, accountNumber });
+          return NextResponse.json({ ok: true, ignored: true, reason: "account_mismatch" });
+        }
+      }
+    } catch {}
+
+    // Atomic Firestore idempotency lock (only committed after reading; rolls back on transient errors!)
+    const safeRefId = rawRef ? rawRef.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120) : "";
+    if (safeRefId) {
+      const txDocRef = adminDb.collection("sepay_transactions").doc(safeRefId);
+      const isDuplicate = await adminDb.runTransaction(async (fTx) => {
+        const snap = await fTx.get(txDocRef);
+        if (snap.exists) return true;
+        fTx.set(txDocRef, {
+          ref: rawRef,
+          amount: transferAmount,
+          content: content.slice(0, 300),
+          account_number: accountNumber || null,
+          received_at: FieldValue.serverTimestamp(),
+        });
+        return false;
+      });
+      if (isDuplicate) {
         return NextResponse.json({ ok: true, duplicate: true, ref: rawRef });
       }
     }
-
-    const { adminDb } = await getAdminServices();
 
     const orderCode = extractMerchCode(content);
     if (!orderCode) {
@@ -72,19 +101,40 @@ export async function POST(req: Request) {
       });
     }
 
+    // Look up ALL orders with this orderCode so we detect both pending, underpaid, and late payments
     const snap = await adminDb
       .collection("merch_orders")
       .where("order_code", "==", orderCode)
-      .where("status", "==", "pending_payment")
       .get();
 
     if (snap.empty) {
+      await sendTelegramAlert(
+        `⚠️ <b>Nhận CK nhưng không tìm thấy đơn #${escapeTelegramHtml(orderCode)}</b>\n` +
+          `• Số tiền: <b>${transferAmount.toLocaleString("vi-VN")}đ</b>\n` +
+          `• Nội dung: ${escapeTelegramHtml(content.slice(0, 160))}\n` +
+          `• Mã tham chiếu: ${escapeTelegramHtml(refNo)}`
+      ).catch(() => {});
       return NextResponse.json({ ok: true, matched: false, orderCode });
     }
 
+    let foundUnderpaid: { orderCode: string; expected: number } | null = null;
+    let foundLateCancelled = false;
+
     for (const docSnap of snap.docs) {
       const candidate = docSnap.data();
-      if (transferAmount < Number(candidate.total || 0)) continue;
+      const status = String(candidate.status || "");
+      const expectedTotal = Number(candidate.total || 0);
+
+      if (status === "cancelled") {
+        foundLateCancelled = true;
+        continue;
+      }
+      if (status !== "pending_payment") continue;
+
+      if (transferAmount < expectedTotal) {
+        foundUnderpaid = { orderCode, expected: expectedTotal };
+        continue;
+      }
 
       const res = await confirmMerchOrderPaidTransaction({
         db: adminDb,
@@ -111,7 +161,49 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json({ ok: true, matched: false, reason: "insufficient_amount" });
+    if (foundUnderpaid) {
+      await adminDb.collection("audit_logs").add({
+        action: "MERCH_SEPAY_UNDERPAID",
+        category: "PAYMENT",
+        details: `Khách CK thiếu tiền đơn #${orderCode}: nhận ${transferAmount.toLocaleString("vi-VN")}đ / cần ${foundUnderpaid.expected.toLocaleString("vi-VN")}đ (Ref: ${refNo})`,
+        actor_name: "SePay Webhook",
+        actor_username: "sepay",
+        actor_role: "system",
+        platform: "system",
+        created_at: FieldValue.serverTimestamp(),
+        timestamp_ms: Date.now(),
+      }).catch(() => {});
+      await sendTelegramAlert(
+        `⚠️ <b>CK thiếu tiền đơn #${escapeTelegramHtml(orderCode)}</b>\n` +
+          `• Đã nhận: <b>${transferAmount.toLocaleString("vi-VN")}đ</b>\n` +
+          `• Cần thanh toán: <b>${foundUnderpaid.expected.toLocaleString("vi-VN")}đ</b>\n` +
+          `• Mã ref: ${escapeTelegramHtml(refNo)}`
+      ).catch(() => {});
+      return NextResponse.json({ ok: true, matched: false, reason: "insufficient_amount" });
+    }
+
+    if (foundLateCancelled) {
+      await adminDb.collection("audit_logs").add({
+        action: "MERCH_SEPAY_LATE_PAYMENT",
+        category: "PAYMENT",
+        details: `Nhận CK trễ cho đơn ĐÃ HỦY #${orderCode}: ${transferAmount.toLocaleString("vi-VN")}đ (Ref: ${refNo}) — cần hoàn tiền/xử lý thủ công`,
+        actor_name: "SePay Webhook",
+        actor_username: "sepay",
+        actor_role: "system",
+        platform: "system",
+        created_at: FieldValue.serverTimestamp(),
+        timestamp_ms: Date.now(),
+      }).catch(() => {});
+      await sendTelegramAlert(
+        `🚨 <b>Nhận CK trễ cho đơn ĐÃ HỦY #${escapeTelegramHtml(orderCode)}</b>\n` +
+          `• Số tiền: <b>${transferAmount.toLocaleString("vi-VN")}đ</b>\n` +
+          `• Mã ref: ${escapeTelegramHtml(refNo)}\n` +
+          `• Vui lòng kiểm tra và hoàn tiền / mở lại đơn cho khách!`
+      ).catch(() => {});
+      return NextResponse.json({ ok: true, matched: false, reason: "late_payment_cancelled" });
+    }
+
+    return NextResponse.json({ ok: true, matched: false, orderCode });
   } catch (err) {
     console.error("sepay-webhook error:", err);
     return NextResponse.json({ error: "Webhook processing error" }, { status: 500 });

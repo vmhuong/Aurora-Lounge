@@ -6,6 +6,8 @@ import { formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib
 import { generateUniqueOrderCode } from "@/lib/merch-loyalty";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 import { getStaffRoleLabel, STAFF_DISCOUNT_RATE } from "@/lib/staff-privilege";
+import { validateAndApplyStockDelta } from "@/lib/merch-stock";
+import { getTodayVNDateStr } from "@/lib/booking-availability";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -157,7 +159,8 @@ export async function POST(req: Request) {
 
     const customerName = String(body?.customer_name || "").trim().slice(0, 120);
     const customerPhone = normalizePhone(body?.customer_phone);
-    const customerEmail = String(body?.customer_email || decoded.email || "").trim().toLowerCase();
+    // Always tie order email to authenticated account email (prevents email relay abuse)
+    const customerEmail = String(decoded.email || "").trim().toLowerCase();
     const deliveryMethod = body?.delivery_method === "pickup" ? "pickup" : "ship";
     const shippingAddress = deliveryMethod === "ship" ? String(body?.shipping_address || "").trim().slice(0, 300) : "";
     const pickupSlot = deliveryMethod === "pickup" ? String(body?.pickup_slot || "").trim().slice(0, 80) : "";
@@ -209,7 +212,7 @@ export async function POST(req: Request) {
     const productEntries = Array.from(grouped.entries());
 
     const orderRef = db.collection("merch_orders").doc();
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayVNDateStr();
 
     // Atomic transaction: ALL reads first, then validate prices + stock + points + lock voucher + write order
     let finalSubtotal = 0;
@@ -424,81 +427,28 @@ export async function POST(req: Request) {
         lockedVoucherCode = voucherRef.id;
       }
 
-      // 7. Validate & prepare stock deductions
+      // 7. Validate & prepare stock deductions (handles variant_combos, option_groups, variant_options + base stock)
       const productUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; patch: Record<string, unknown> }> = [];
       for (let i = 0; i < productEntries.length; i++) {
         const [, lines] = productEntries[i];
         const pSnap = productSnaps[i];
         const pData = pSnap.data() || {};
-        let totalDeduct = 0;
-        const combos = Array.isArray(pData.variant_combos)
-          ? pData.variant_combos.map((c: Record<string, unknown>) => ({ ...c }))
-          : null;
-        const groups = Array.isArray(pData.option_groups)
-          ? pData.option_groups.map((g: Record<string, unknown>) => ({
-              ...g,
-              values: Array.isArray(g.values)
-                ? (g.values as Array<Record<string, unknown>>).map((v) => ({ ...v }))
-                : [],
-            }))
-          : null;
-
-        for (const line of lines) {
-          totalDeduct += line.qty;
-          const vNorm = normKey(line.variant);
-          if (!vNorm || vNorm === "tiêu chuẩn") continue;
-          if (combos && combos.length > 0) {
-            const matchCombo = combos.find((c) => normKey(c.key) === vNorm);
-            if (matchCombo && matchCombo.stock !== undefined && matchCombo.stock !== "") {
-              const avail = Number(matchCombo.stock) || 0;
-              if (avail < line.qty) {
-                throw Object.assign(
-                  new Error(`"${line.name} (${line.variant})" chỉ còn ${avail} sản phẩm trong kho.`),
-                  { status: 409 }
-                );
-              }
-              matchCombo.stock = avail - line.qty;
-              continue;
-            }
-          }
-          if (groups && groups.length > 0) {
-            const parts = vNorm.split("·").map((s) => s.trim()).filter(Boolean);
-            for (const g of groups) {
-              const matchVal = g.values.find(
-                (v) => parts.includes(normKey(v.label)) || normKey(v.label) === vNorm
-              );
-              if (matchVal && matchVal.stock !== undefined && matchVal.stock !== "") {
-                const avail = Number(matchVal.stock) || 0;
-                if (avail < line.qty) {
-                  throw Object.assign(
-                    new Error(`"${line.name} (${matchVal.label})" chỉ còn ${avail} sản phẩm trong kho.`),
-                    { status: 409 }
-                  );
-                }
-                matchVal.stock = avail - line.qty;
-              }
-            }
-          }
+        const prodName = String(pData.name || lines[0].name);
+        const stockRes = validateAndApplyStockDelta(pData, lines, "deduct", prodName);
+        if (!stockRes.ok) {
+          throw Object.assign(new Error(stockRes.error), { status: stockRes.status });
         }
-
-        const currStock = Number(pData.stock || 0);
-        if (currStock < totalDeduct) {
-          throw Object.assign(
-            new Error(`"${lines[0].name}" chỉ còn ${currStock} sản phẩm trong kho.`),
-            { status: 409 }
-          );
-        }
-        const nextStock = currStock - totalDeduct;
-        const patch: Record<string, unknown> = {
-          stock: nextStock,
-          updated_at: FieldValue.serverTimestamp(),
-        };
+        const nextStock = Number(stockRes.patch.stock ?? pData.stock ?? 0);
         if (nextStock < lowStockThreshold) {
-          lowStockAlerts.push(`${String(pData.name || lines[0].name)} (còn ${nextStock})`);
+          lowStockAlerts.push(`${prodName} (còn ${nextStock})`);
         }
-        if (combos && combos.length > 0) patch.variant_combos = combos;
-        if (groups && groups.length > 0) patch.option_groups = groups;
-        productUpdates.push({ ref: pSnap.ref, patch });
+        productUpdates.push({
+          ref: pSnap.ref,
+          patch: {
+            ...stockRes.patch,
+            updated_at: FieldValue.serverTimestamp(),
+          },
+        });
       }
 
       // 8. Validate & prepare atomic points deduction (Staff orders do NOT redeem or earn points)
@@ -571,6 +521,7 @@ export async function POST(req: Request) {
         });
       }
 
+      const isZeroTotalOrder = total === 0;
       tx.set(orderRef, {
         uid: decoded.uid,
         order_code: orderCode,
@@ -583,8 +534,16 @@ export async function POST(req: Request) {
         pickup_slot: pickupSlot,
         note,
         items: cleanItems,
-        payment_method: "vietqr",
-        status: "pending_payment",
+        payment_method: isZeroTotalOrder ? "zero_total_voucher" : "vietqr",
+        status: isZeroTotalOrder ? "paid" : "pending_payment",
+        ...(isZeroTotalOrder
+          ? {
+              payment_status: "paid",
+              payment_ref: "zero_total_voucher",
+              paid_amount: 0,
+              paid_at: FieldValue.serverTimestamp(),
+            }
+          : {}),
         subtotal,
         voucher_code: lockedVoucherCode,
         voucher_discount: voucherDiscount,
@@ -596,7 +555,8 @@ export async function POST(req: Request) {
         points_used: pointsToDeduct,
         points_deducted: pointsToDeduct > 0,
         points_refunded: false,
-        points_awarded: false,
+        points_awarded: isZeroTotalOrder,
+        points_earned: 0,
         total,
         stock_reserved: true,
         stock_refunded: false,

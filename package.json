@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/business-logic.test.mjs tests/merch-security.test.mjs tests/booking-and-events.test.mjs tests/merch-review.test.mjs",
+    "test": "node --test tests/business-logic.test.mjs tests/merch-security.test.mjs tests/booking-and-events.test.mjs tests/merch-review.test.mjs tests/security-hardening.test.mjs",
     "test:web1": "node --test \"../QR System/tests/web1-integrity.test.mjs\"",
     "test:e2e": "node --test tests/e2e-smoke.mjs"
   },

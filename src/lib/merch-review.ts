@@ -19,13 +19,30 @@ export interface GroupedReviewProduct {
 }
 
 /**
+ * Deterministic short hash (FNV-1a 32-bit hex) to avoid collisions when
+ * non-ASCII Vietnamese names are sanitized into Firestore doc IDs.
+ */
+function shortStableHash(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
  * Sanitize an identifier segment for deterministic Firestore doc IDs.
+ * Appends a short deterministic hash when non-ASCII characters were replaced
+ * so two distinct Vietnamese names never collide.
  */
 export function sanitizeReviewKeyPart(raw: string): string {
-  return String(raw || "")
-    .trim()
+  const trimmed = String(raw || "").trim();
+  const hasNonAscii = /[^\x20-\x7E]/.test(trimmed);
+  const cleaned = trimmed
     .replace(/[^a-zA-Z0-9_-]/g, "_")
-    .slice(0, 90);
+    .slice(0, hasNonAscii ? 78 : 90);
+  return hasNonAscii ? `${cleaned}_${shortStableHash(trimmed)}` : cleaned;
 }
 
 /**

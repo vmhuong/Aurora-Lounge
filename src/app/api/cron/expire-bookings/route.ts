@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
+import { safeEqualString } from "@/lib/otp-crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ async function isAuthorized(req: Request): Promise<boolean> {
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
   const cronSecret = process.env.CRON_SECRET?.trim();
-  if (cronSecret && token && token === cronSecret) return true;
+  if (cronSecret && token && safeEqualString(token, cronSecret)) return true;
 
   if (token) {
     try {
@@ -28,7 +29,6 @@ async function isAuthorized(req: Request): Promise<boolean> {
     }
   }
 
-  if (!cronSecret && req.headers.get("x-vercel-cron") === "1") return true;
   return false;
 }
 

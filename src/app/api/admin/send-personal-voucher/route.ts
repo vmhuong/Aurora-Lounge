@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { formatVND, normalizePhone } from "@/lib/format";
+import { escapeHtml } from "@/lib/merch-loyalty";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,8 +72,8 @@ export async function POST(req: Request) {
 
     const { adminAuth, adminDb: db } = await getAdminServices();
     const decoded = await adminAuth.verifyIdToken(token);
-    if (decoded.admin !== true && decoded.manager !== true && decoded.staff !== true) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403, headers });
+    if (decoded.admin !== true && decoded.manager !== true) {
+      return NextResponse.json({ error: "Chỉ Quản trị viên / Quản lý mới có quyền phát hành voucher cá nhân." }, { status: 403, headers });
     }
 
     const body = await req.json();
@@ -83,7 +84,7 @@ export async function POST(req: Request) {
 
     const type = body?.type === "percent" ? "percent" : "fixed";
     const value = Math.max(0, Number(body?.value) || 0);
-    const maxDiscount = Math.max(0, Number(body?.max_discount) || 0);
+    const maxDiscount = Math.max(0, Math.min(10_000_000, Number(body?.max_discount) || 0));
     const minBill = Math.max(0, Number(body?.min_bill) || 0);
     const scope = ["store", "merch", "both"].includes(body?.scope) ? body.scope : "both";
     const validDays = Math.max(1, Math.min(365, Number(body?.valid_days) || 30));
@@ -96,8 +97,8 @@ export async function POST(req: Request) {
     if (!recipientEmail || !recipientEmail.includes("@")) {
       return NextResponse.json({ error: "Email người nhận không hợp lệ." }, { status: 400, headers });
     }
-    if (value <= 0 || (type === "percent" && value > 100)) {
-      return NextResponse.json({ error: "Giá trị giảm giá không hợp lệ." }, { status: 400, headers });
+    if (value <= 0 || (type === "percent" && value > 100) || (type === "fixed" && value > 10_000_000)) {
+      return NextResponse.json({ error: "Giá trị giảm giá không hợp lệ (tối đa 10.000.000đ hoặc 100%)." }, { status: 400, headers });
     }
 
     // Lớp khóa cuối: luôn đối chiếu lại với Firestore theo email để không bao giờ gán nhầm SĐT/UID người khác
@@ -154,8 +155,8 @@ export async function POST(req: Request) {
     const html = `
       <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:28px;background:#f6f1ea;border-radius:18px;color:#161513;">
         <div style="font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#9a7b5c;font-weight:700;">Aurora Coffee &amp; Lounge</div>
-        <h2 style="margin:8px 0 12px;font-size:22px;">Xin chào ${recipientName},</h2>
-        <p style="font-size:14px;line-height:1.6;color:#4a433a;white-space:pre-line;margin:0 0 18px;">${message}</p>
+        <h2 style="margin:8px 0 12px;font-size:22px;">Xin chào ${escapeHtml(recipientName)},</h2>
+        <p style="font-size:14px;line-height:1.6;color:#4a433a;white-space:pre-line;margin:0 0 18px;">${escapeHtml(message)}</p>
         <div style="background:#161513;color:#f6f1ea;border-radius:14px;padding:22px;text-align:center;margin:20px 0;">
           <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#d4a373;font-weight:700;">Quà tặng dành riêng cho bạn</div>
           <div style="font-size:30px;font-weight:700;margin:6px 0;">${discountLabel}</div>
