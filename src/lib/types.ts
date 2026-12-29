@@ -25,6 +25,7 @@ export interface ProductReview {
   stars: number;
   variant: string;
   text: string;
+  edited?: boolean;
 }
 
 export interface VariantOption {

@@ -212,6 +212,8 @@ export function CartDrawer() {
             cart.map((item, idx) => {
               const key = `${item.id}::${item.variant || ""}`;
               const isChecked = selectedCartKeys.includes(key);
+              const liveProd = catalogMap[item.id] || catalogMap[item.slug];
+              const itemSlug = liveProd?.slug || item.slug || item.id;
               return (
                 <div
                   key={key}
@@ -226,14 +228,20 @@ export function CartDrawer() {
                     aria-label={`Chọn ${item.name}`}
                     className="w-4 h-4 accent-terra rounded-sm cursor-pointer shrink-0"
                   />
-                  <img
-                    src={item.img}
-                    alt={item.name}
-                    className="w-16 h-16 rounded-sm object-cover shrink-0"
-                  />
+                  <Link
+                    href={`/mer/${itemSlug}`}
+                    onClick={() => setCartOpen(false)}
+                    className="shrink-0 block hover:opacity-90 transition"
+                  >
+                    <img
+                      src={item.img}
+                      alt={item.name}
+                      className="w-16 h-16 rounded-sm object-cover shrink-0"
+                    />
+                  </Link>
                   <div className="flex-1 min-w-0">
                     <Link
-                      href={`/mer/${item.slug}`}
+                      href={`/mer/${itemSlug}`}
                       onClick={() => setCartOpen(false)}
                       className="font-grotesk font-semibold text-sm hover:text-terra truncate block"
                     >
@@ -241,7 +249,6 @@ export function CartDrawer() {
                     </Link>
                     <div className="text-xs text-forest/60 mt-0.5 flex flex-wrap items-center gap-1.5">
                       {(() => {
-                        const liveProd = catalogMap[item.id] || catalogMap[item.slug];
                         const groups =
                           liveProd?.optionGroups && liveProd.optionGroups.length > 0
                             ? liveProd.optionGroups
@@ -370,13 +377,25 @@ export function CartDrawer() {
                   key={prod.id}
                   className="flex items-center gap-2.5 p-2 rounded-sm bg-white/70 border border-forest/10"
                 >
-                  <img
-                    src={prod.img}
-                    alt={prod.name}
-                    className="w-11 h-11 rounded-sm object-cover shrink-0 bg-stonebg"
-                  />
+                  <Link
+                    href={`/mer/${prod.slug}`}
+                    onClick={() => setCartOpen(false)}
+                    className="shrink-0 block hover:opacity-90 transition"
+                  >
+                    <img
+                      src={prod.img}
+                      alt={prod.name}
+                      className="w-11 h-11 rounded-sm object-cover shrink-0 bg-stonebg"
+                    />
+                  </Link>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold truncate">{prod.name}</div>
+                    <Link
+                      href={`/mer/${prod.slug}`}
+                      onClick={() => setCartOpen(false)}
+                      className="text-xs font-semibold truncate block hover:text-terra transition"
+                    >
+                      {prod.name}
+                    </Link>
                     <div className="text-[11px] text-terra font-semibold">
                       {formatVND(prod.salePrice || prod.price)}
                     </div>

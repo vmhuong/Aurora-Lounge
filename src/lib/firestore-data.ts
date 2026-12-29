@@ -88,6 +88,7 @@ export const fetchMerchProducts = cache(async (): Promise<MerchProduct[]> => {
           stars: Number(r.rating) || 5,
           variant: String(r.variant || "Tiêu chuẩn"),
           text: String(r.comment || r.text || ""),
+          edited: Number(r.edit_count || 0) > 0,
         });
       });
     }
@@ -287,7 +288,13 @@ export async function fetchMerchProductBySlug(
   if (!db) return null;
   try {
     const all = await fetchMerchProducts();
-    const product = all.find((p) => p.slug === slug);
+    const product = all.find(
+      (p) =>
+        p.slug === slug ||
+        p.id === slug ||
+        p.id === `prod-${slug}` ||
+        (slug.startsWith("prod-") && p.slug === slug.slice(5))
+    );
     if (!product) return null;
 
     const revSnap = await getDocs(
@@ -306,6 +313,7 @@ export async function fetchMerchProductBySlug(
         stars: Number(r.rating) || 5,
         variant: String(r.variant || "Tiêu chuẩn"),
         text: String(r.comment || r.text || ""),
+        edited: Number(r.edit_count || 0) > 0,
       };
     });
 

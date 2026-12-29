@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ProductDetailClient } from "@/components/ProductDetailClient";
 import {
@@ -45,6 +45,9 @@ export default async function ProductDetailPage({
     fetchMerchProducts(),
   ]);
   if (!product) notFound();
+  if (product.slug && product.slug !== slug) {
+    redirect(`/mer/${product.slug}`);
+  }
 
   const related = allProducts.filter((p) => p.id !== product.id).slice(0, 4);
 

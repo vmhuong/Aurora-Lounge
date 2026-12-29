@@ -22,9 +22,13 @@ import {
   X,
 } from "lucide-react";
 import { fetchMerchProducts } from "@/lib/firestore-data";
+import {
+  buildReviewDocId,
+  canEditReview,
+  groupOrderReviewProducts,
+} from "@/lib/merch-review";
 import type { MerchProduct } from "@/lib/types";
 import {
-  addDoc,
   collection,
   doc,
   getDocs,
@@ -46,6 +50,18 @@ interface MerchOrderRow {
   delivery_method: string;
   items: { id: string; name: string; variant: string; qty: number; price?: number; img?: string }[];
   createdAtMs: number;
+}
+
+interface MyReviewRow {
+  id: string;
+  order_id: string;
+  product_id: string;
+  product_name: string;
+  variant: string;
+  rating: number;
+  comment: string;
+  approved: boolean;
+  edit_count: number;
 }
 
 interface DineOrderItem {
@@ -189,14 +205,13 @@ export function AccountClient() {
   const [dineItemsLoading, setDineItemsLoading] = useState<string | null>(null);
   const [myBookings, setMyBookings] = useState<BookingRow[]>([]);
   const [allProducts, setAllProducts] = useState<MerchProduct[]>([]);
-  const [reviewTarget, setReviewTarget] = useState<{
-    orderId: string;
-    productId: string;
-    productName: string;
-    variant: string;
-  } | null>(null);
+  const [myReviews, setMyReviews] = useState<MyReviewRow[]>([]);
+  const [reviewModalOrder, setReviewModalOrder] = useState<MerchOrderRow | null>(null);
+  const [selectedReviewProductId, setSelectedReviewProductId] = useState<string>("");
   const [reviewStars, setReviewStars] = useState(5);
   const [reviewText, setReviewText] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const autoCancellingRef = useRef<Set<string>>(new Set());
@@ -257,6 +272,37 @@ export function AccountClient() {
       rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
       setMerchOrders(rows);
     });
+    return () => unsub();
+  }, [user?.uid]);
+
+  // Realtime subscribe to user's own reviews (single-field query, no composite index needed)
+  useEffect(() => {
+    if (!db || !user) {
+      setMyReviews([]);
+      return;
+    }
+    const q = query(collection(db, "merch_reviews"), where("uid", "==", user.uid));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: MyReviewRow[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            order_id: String(d.order_id || ""),
+            product_id: String(d.product_id || ""),
+            product_name: String(d.product_name || ""),
+            variant: String(d.variant || "Tiêu chuẩn"),
+            rating: Number(d.rating) || 5,
+            comment: String(d.comment || ""),
+            approved: Boolean(d.approved),
+            edit_count: Number(d.edit_count || 0),
+          };
+        });
+        setMyReviews(list);
+      },
+      () => {}
+    );
     return () => unsub();
   }, [user?.uid]);
 
@@ -655,18 +701,26 @@ export function AccountClient() {
     }
   };
 
-  const handleReorder = (order: MerchOrderRow) => {
+  const handleReorder = async (order: MerchOrderRow) => {
     const orderItems = order.items || [];
     if (orderItems.length === 0) {
       showToast("Không tìm thấy sản phẩm trong đơn này.");
       return;
     }
+    let catalog = allProducts;
+    if (catalog.length === 0) {
+      catalog = await fetchMerchProducts().catch(() => []);
+      if (catalog.length > 0) setAllProducts(catalog);
+    }
     orderItems.forEach((it) => {
-      const matched = allProducts.find((p) => p.id === it.id || p.name === it.name);
+      const matched = catalog.find(
+        (p) => p.id === it.id || p.slug === it.id || p.name === it.name
+      );
+      const fallbackSlug = String(it.id || "").replace(/^prod-/, "");
       addToCart(
         matched || {
           id: it.id || it.name,
-          slug: it.id || "",
+          slug: fallbackSlug,
           num: "",
           name: it.name,
           cat: "coffee",
@@ -733,25 +787,135 @@ export function AccountClient() {
     }
   };
 
+  const reviewByKey = new Map<string, MyReviewRow>();
+  myReviews.forEach((r) => {
+    if (r.order_id && r.product_id) {
+      reviewByKey.set(buildReviewDocId(r.order_id, r.product_id), r);
+    }
+  });
+
+  const selectReviewProduct = (order: MerchOrderRow, productId: string) => {
+    setSelectedReviewProductId(productId);
+    setReviewError(null);
+    const existing = reviewByKey.get(buildReviewDocId(order.id, productId));
+    if (existing) {
+      setReviewStars(existing.rating);
+      setReviewText(existing.comment);
+    } else {
+      setReviewStars(5);
+      setReviewText("");
+    }
+  };
+
+  const openReviewModal = (order: MerchOrderRow, preferredProductId?: string) => {
+    const orderProducts = groupOrderReviewProducts(order.items || []);
+    if (orderProducts.length === 0) return;
+    const firstUnreviewed = orderProducts.find(
+      (p) => !reviewByKey.has(buildReviewDocId(order.id, p.productId))
+    );
+    const targetId =
+      preferredProductId || firstUnreviewed?.productId || orderProducts[0].productId;
+    setReviewModalOrder(order);
+    selectReviewProduct(order, targetId);
+  };
+
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!db || !user || !reviewTarget) return;
-    await addDoc(collection(db, "merch_reviews"), {
-      uid: user.uid,
-      user_name: user.name,
-      order_id: reviewTarget.orderId,
-      product_id: reviewTarget.productId,
-      product_name: reviewTarget.productName,
-      variant: reviewTarget.variant,
-      rating: reviewStars,
-      comment: reviewText.trim(),
-      approved: false,
-      created_at: serverTimestamp(),
-    });
-    setReviewTarget(null);
-    setReviewText("");
-    setReviewStars(5);
-    showToast("Đã gửi đánh giá chờ admin duyệt!");
+    if (!user || !reviewModalOrder || !selectedReviewProductId || reviewBusy) return;
+    const fbUser = auth?.currentUser;
+    if (!fbUser) {
+      setReviewError("Vui lòng đăng nhập lại để gửi đánh giá.");
+      return;
+    }
+
+    const orderProducts = groupOrderReviewProducts(reviewModalOrder.items || []);
+    const activeProduct = orderProducts.find(
+      (p) => p.productId === selectedReviewProductId
+    );
+    if (!activeProduct) return;
+
+    const existing = reviewByKey.get(
+      buildReviewDocId(reviewModalOrder.id, activeProduct.productId)
+    );
+    const isEdit = Boolean(existing);
+    if (isEdit && existing && !canEditReview(existing.edit_count)) {
+      setReviewError("Bạn đã dùng hết 1 lượt chỉnh sửa cho sản phẩm này.");
+      return;
+    }
+
+    const trimmed = reviewText.trim();
+    if (!trimmed) {
+      setReviewError("Vui lòng nhập nội dung nhận xét.");
+      return;
+    }
+
+    setReviewBusy(true);
+    setReviewError(null);
+    try {
+      const idToken = await fbUser.getIdToken();
+      const res = await fetch("/api/merch/review", {
+        method: isEdit ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(
+          isEdit
+            ? {
+                reviewId: existing!.id,
+                orderId: reviewModalOrder.id,
+                productId: activeProduct.productId,
+                rating: reviewStars,
+                comment: trimmed,
+              }
+            : {
+                orderId: reviewModalOrder.id,
+                productId: activeProduct.productId,
+                rating: reviewStars,
+                comment: trimmed,
+              }
+        ),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error || "Không thể lưu đánh giá lúc này.";
+        setReviewError(msg);
+        showToast(msg);
+        return;
+      }
+
+      if (isEdit) {
+        showToast(`Đã lưu chỉnh sửa đánh giá cho "${activeProduct.name}" (chờ duyệt lại)!`);
+      } else {
+        showToast(`Đã gửi đánh giá cho "${activeProduct.name}" chờ Admin duyệt!`);
+      }
+
+      // If creating on a multi-product order, auto-advance to the next unreviewed product
+      if (!isEdit && orderProducts.length > 1) {
+        const nextUnreviewed = orderProducts.find(
+          (p) =>
+            p.productId !== activeProduct.productId &&
+            !reviewByKey.has(buildReviewDocId(reviewModalOrder.id, p.productId))
+        );
+        if (nextUnreviewed) {
+          selectReviewProduct(reviewModalOrder, nextUnreviewed.productId);
+          return;
+        }
+      }
+
+      if (!isEdit && orderProducts.length === 1) {
+        setReviewModalOrder(null);
+        setSelectedReviewProductId("");
+        setReviewText("");
+        setReviewStars(5);
+      }
+    } catch {
+      const msg = "Lỗi kết nối khi lưu đánh giá. Vui lòng thử lại.";
+      setReviewError(msg);
+      showToast(msg);
+    } finally {
+      setReviewBusy(false);
+    }
   };
 
   if (authLoading) {
@@ -1955,16 +2119,47 @@ export function AccountClient() {
             ) : (
               merchOrders.map((o) => {
                 const st = STATUS_LABEL[o.status] || { label: o.status, cls: "text-forest/70" };
-                const firstItem = o.items[0];
+                const orderProducts = groupOrderReviewProducts(o.items || []);
+                const reviewedProducts = orderProducts
+                  .map((p) => ({
+                    product: p,
+                    review: reviewByKey.get(buildReviewDocId(o.id, p.productId)) || null,
+                  }));
+                const reviewedCount = reviewedProducts.filter((x) => Boolean(x.review)).length;
+                const editableCount = reviewedProducts.filter(
+                  (x) => x.review && canEditReview(x.review.edit_count)
+                ).length;
+                const hasUnreviewed = reviewedCount < orderProducts.length;
+                const reviewBtnLabel =
+                  reviewedCount === 0
+                    ? "Viết đánh giá"
+                    : hasUnreviewed
+                    ? `Đánh giá (${reviewedCount}/${orderProducts.length} SP)`
+                    : editableCount > 0
+                    ? "Xem / Sửa đánh giá"
+                    : "Xem đánh giá";
                 return (
                   <div
                     key={o.id}
                     className="p-4 rounded-sm bg-stonebg space-y-2.5 text-xs"
                   >
-                    <div className="flex justify-between">
-                      <span>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="flex flex-wrap items-center gap-2">
                         <strong className="font-mono">#{o.order_code}</strong> ·{" "}
                         <span className={`font-semibold ${st.cls}`}>{st.label}</span>
+                        {o.status === "completed" && orderProducts.length > 0 && reviewedCount > 0 && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                              hasUnreviewed
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            {hasUnreviewed
+                              ? `Đã đánh giá ${reviewedCount}/${orderProducts.length} SP`
+                              : "Đã đánh giá đủ"}
+                          </span>
+                        )}
                       </span>
                       <strong className="text-sm">{formatVND(o.total)}</strong>
                     </div>
@@ -2003,20 +2198,19 @@ export function AccountClient() {
                           Mua lại
                         </button>
                       )}
-                      {o.status === "completed" && firstItem && (
+                      {o.status === "completed" && orderProducts.length > 0 && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setReviewTarget({
-                              orderId: o.id,
-                              productId: firstItem.id,
-                              productName: firstItem.name,
-                              variant: firstItem.variant,
-                            })
-                          }
-                          className="px-4 py-1.5 rounded-sm bg-terra hover:bg-terradark text-white font-semibold cursor-pointer transition"
+                          onClick={() => openReviewModal(o)}
+                          className={`px-4 py-1.5 rounded-sm font-semibold cursor-pointer transition ${
+                            hasUnreviewed
+                              ? "bg-terra hover:bg-terradark text-white"
+                              : editableCount > 0
+                              ? "bg-white border border-terra text-terra hover:bg-terra/5"
+                              : "bg-white border border-forest/20 text-forest/75 hover:border-forest"
+                          }`}
                         >
-                          Viết đánh giá
+                          {reviewBtnLabel}
                         </button>
                       )}
                     </div>
@@ -2108,57 +2302,253 @@ export function AccountClient() {
         </div>
       )}
 
-      {/* Review Modal */}
-      {reviewTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSubmitReview}
-            className="bg-stonebg rounded-md w-full max-w-md p-7 shadow-2xl relative space-y-4"
+      {/* Review Modal (Multi-product selector + 1 write & 1 edit per product per order) */}
+      {reviewModalOrder && (() => {
+        const orderProducts = groupOrderReviewProducts(reviewModalOrder.items || []);
+        const activeProduct =
+          orderProducts.find((p) => p.productId === selectedReviewProductId) ||
+          orderProducts[0];
+        if (!activeProduct) return null;
+        const activeReview =
+          reviewByKey.get(buildReviewDocId(reviewModalOrder.id, activeProduct.productId)) ||
+          null;
+        const isEditMode = Boolean(activeReview);
+        const isLocked = Boolean(activeReview && !canEditReview(activeReview.edit_count));
+
+        return (
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !reviewBusy) {
+                setReviewModalOrder(null);
+                setReviewError(null);
+              }
+            }}
+            className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
           >
-            <button
-              type="button"
-              onClick={() => setReviewTarget(null)}
-              className="absolute top-5 right-5 w-9 h-9 rounded-full hover:bg-forest/10 flex items-center justify-center cursor-pointer"
+            <form
+              onSubmit={handleSubmitReview}
+              className="bg-stonebg rounded-md w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border border-forest/10"
             >
-              <X className="w-4 h-4" />
-            </button>
-            <h3 className="font-grotesk font-bold text-2xl">Viết đánh giá</h3>
-            <p className="text-xs text-forest/65">
-              {reviewTarget.productName} · {reviewTarget.variant}
-            </p>
-            <div className="flex gap-1.5">
-              {[1, 2, 3, 4, 5].map((n) => (
+              {/* Sticky header */}
+              <div className="px-6 pt-5 pb-3.5 border-b border-forest/10 flex items-start justify-between gap-3 shrink-0 bg-stonebg">
+                <div>
+                  <h3 className="font-grotesk font-bold text-xl text-forest">
+                    Đánh giá đơn #{reviewModalOrder.order_code}
+                  </h3>
+                  <p className="text-[11px] text-forest/60 mt-0.5">
+                    Mỗi sản phẩm trong đơn được viết 1 lần và chỉnh sửa tối đa 1 lần.
+                  </p>
+                </div>
                 <button
-                  key={n}
                   type="button"
-                  onClick={() => setReviewStars(n)}
-                  className="cursor-pointer"
+                  onClick={() => {
+                    setReviewModalOrder(null);
+                    setReviewError(null);
+                  }}
+                  className="w-8 h-8 rounded-full hover:bg-forest/10 flex items-center justify-center cursor-pointer shrink-0"
                 >
-                  <Star
-                    className={`w-6 h-6 ${
-                      n <= reviewStars ? "fill-ochre text-ochre" : "text-forest/20"
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable content */}
+              <div className="px-6 py-4 overflow-y-auto flex-1 space-y-4">
+                {/* Multi-product selector */}
+                {orderProducts.length > 1 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-forest/55">
+                      Chọn sản phẩm để đánh giá ({orderProducts.length} SP)
+                    </div>
+                    <div className="space-y-1.5">
+                      {orderProducts.map((p) => {
+                        const rev = reviewByKey.get(
+                          buildReviewDocId(reviewModalOrder.id, p.productId)
+                        );
+                        const selected = p.productId === activeProduct.productId;
+                        const locked = Boolean(rev && !canEditReview(rev.edit_count));
+                        return (
+                          <button
+                            key={p.productId}
+                            type="button"
+                            onClick={() => selectReviewProduct(reviewModalOrder, p.productId)}
+                            className={`w-full text-left flex items-center gap-3 p-2.5 rounded-sm border transition cursor-pointer ${
+                              selected
+                                ? "bg-white border-terra ring-1 ring-terra/30"
+                                : "bg-white/60 border-forest/10 hover:bg-white"
+                            }`}
+                          >
+                            {p.img ? (
+                              <img
+                                src={p.img}
+                                alt={p.name}
+                                className="w-10 h-10 rounded-sm object-cover shrink-0 bg-stonebg"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-sm bg-forest/10 shrink-0" />
+                            )}
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-semibold text-forest truncate">
+                                {p.name}
+                              </div>
+                              <div className="text-[10.5px] text-forest/55 truncate">
+                                {p.variantLabel} · SL: {p.totalQty}
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                                !rev
+                                  ? "bg-forest/10 text-forest/70"
+                                  : locked
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {!rev
+                                ? "Chưa đánh giá"
+                                : locked
+                                ? "Đã khóa sửa"
+                                : "Còn 1 lần sửa"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Active product detail */}
+                <div className="flex items-center gap-3 p-3 rounded-sm bg-white/80 border border-forest/10">
+                  {activeProduct.img ? (
+                    <img
+                      src={activeProduct.img}
+                      alt={activeProduct.name}
+                      className="w-12 h-12 rounded-sm object-cover shrink-0 bg-stonebg"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-sm bg-forest/10 shrink-0" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-grotesk font-semibold text-forest truncate">
+                      {activeProduct.name}
+                    </div>
+                    <div className="text-[11px] text-forest/60">
+                      {activeProduct.variantLabel} · Số lượng: {activeProduct.totalQty}
+                    </div>
+                    {activeReview && (
+                      <div className="mt-1 inline-flex items-center gap-1.5 text-[10.5px] font-semibold">
+                        <span
+                          className={`px-2 py-0.5 rounded-full ${
+                            activeReview.approved
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {activeReview.approved ? "Đã hiển thị" : "Chờ Admin duyệt"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Notices */}
+                {isEditMode && !isLocked && (
+                  <div className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 leading-relaxed">
+                    Bạn còn <strong>1 lần chỉnh sửa duy nhất</strong> cho sản phẩm này. Sau khi lưu, đánh giá sẽ chuyển về trạng thái <strong>Chờ duyệt lại</strong>.
+                  </div>
+                )}
+                {isLocked && (
+                  <div className="rounded-sm border border-forest/15 bg-forest/5 px-3 py-2 text-[11px] text-forest/75 leading-relaxed">
+                    Bạn đã dùng hết <strong>1 lượt chỉnh sửa</strong> cho sản phẩm này (chế độ chỉ xem).
+                  </div>
+                )}
+                {reviewError && (
+                  <div className="rounded-sm border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                    {reviewError}
+                  </div>
+                )}
+
+                {/* Rating */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-forest/80">
+                    Mức độ hài lòng
+                  </div>
+                  <div className="flex gap-1.5">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        disabled={isLocked || reviewBusy}
+                        onClick={() => setReviewStars(n)}
+                        className={isLocked ? "cursor-default" : "cursor-pointer"}
+                      >
+                        <Star
+                          className={`w-7 h-7 ${
+                            n <= reviewStars
+                              ? "fill-ochre text-ochre"
+                              : "text-forest/20"
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Comment */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-forest/80">
+                    Nhận xét của bạn
+                  </div>
+                  <textarea
+                    required
+                    readOnly={isLocked}
+                    disabled={reviewBusy}
+                    maxLength={1000}
+                    rows={4}
+                    value={reviewText}
+                    onChange={(e) => {
+                      setReviewText(e.target.value);
+                      if (reviewError) setReviewError(null);
+                    }}
+                    placeholder="Cảm nhận thực tế của bạn về sản phẩm..."
+                    className={`w-full p-3.5 rounded-sm border text-xs leading-relaxed ${
+                      isLocked
+                        ? "bg-forest/5 border-forest/10 text-forest/75 cursor-default"
+                        : "bg-white/90 border-forest/15 text-forest"
                     }`}
                   />
+                </div>
+              </div>
+
+              {/* Sticky footer */}
+              <div className="px-6 py-3.5 border-t border-forest/10 flex gap-2 shrink-0 bg-stonebg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewModalOrder(null);
+                    setReviewError(null);
+                  }}
+                  className="px-4 h-10 rounded-sm bg-white border border-forest/15 hover:bg-forest/5 text-xs font-semibold cursor-pointer transition"
+                >
+                  Đóng
                 </button>
-              ))}
-            </div>
-            <textarea
-              required
-              rows={3}
-              value={reviewText}
-              onChange={(e) => setReviewText(e.target.value)}
-              placeholder="Cảm nhận thực tế của bạn..."
-              className="w-full p-3.5 rounded-sm bg-white/85 border border-forest/15 text-xs"
-            />
-            <button
-              type="submit"
-              className="w-full h-11 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition"
-            >
-              Gửi đánh giá
-            </button>
-          </form>
-        </div>
-      )}
+                {!isLocked && (
+                  <button
+                    type="submit"
+                    disabled={reviewBusy}
+                    className="flex-1 h-10 rounded-sm bg-forest hover:bg-terra text-stonebg text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                  >
+                    {reviewBusy
+                      ? "Đang lưu..."
+                      : isEditMode
+                      ? "Lưu chỉnh sửa (1/1)"
+                      : "Gửi đánh giá"}
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 }

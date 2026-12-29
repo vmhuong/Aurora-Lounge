@@ -395,7 +395,10 @@ export function ProductDetailClient({
                     Đã mua · {r.variant}
                   </span>
                 </div>
-                <span className="text-forest/55 font-mono">{r.date}</span>
+                <span className="text-forest/55 font-mono">
+                  {r.date}
+                  {r.edited ? " · Đã chỉnh sửa" : ""}
+                </span>
               </div>
               <div className="flex gap-0.5">
                 {[1, 2, 3, 4, 5].map((i) => (

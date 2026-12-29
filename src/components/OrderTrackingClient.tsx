@@ -20,6 +20,7 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { formatVND } from "@/lib/format";
+import { fetchMerchProducts } from "@/lib/firestore-data";
 import {
   buildMerchMemo,
   DEFAULT_BANK_CONFIG,
@@ -397,17 +398,25 @@ export function OrderTrackingClient({ orderCode }: { orderCode: string }) {
               <p>Đơn hàng đã hủy — không cần chuyển khoản.</p>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const list = order.items || [];
                   if (list.length === 0) {
                     showToast("Đơn hàng chưa có thông tin sản phẩm để mua lại.");
                     return;
                   }
+                  const catalog = await fetchMerchProducts().catch(() => []);
                   list.forEach((it) => {
+                    const matched = catalog.find(
+                      (p) =>
+                        p.id === it.id ||
+                        p.slug === it.id ||
+                        p.name === it.name
+                    );
+                    const fallbackSlug = String(it.id || "").replace(/^prod-/, "");
                     addToCart(
-                      {
+                      matched || {
                         id: it.id || it.name,
-                        slug: it.id || "",
+                        slug: fallbackSlug,
                         num: "",
                         name: it.name,
                         cat: "coffee",
