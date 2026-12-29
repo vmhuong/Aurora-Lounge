@@ -174,10 +174,12 @@ export async function POST(req: Request) {
           verificationCode = String(pendingSnap.docs[0].data()?.verification_code || "");
         } else {
           verificationCode = String(crypto.randomInt(100000, 1000000));
+          const reqName = String(decoded.name || uData.displayName || email);
           await db.collection("phone_link_requests").add({
             uid: decoded.uid,
             email,
-            name: String(decoded.name || uData.displayName || email),
+            name: reqName,
+            user_name: reqName,
             phone,
             verification_code: verificationCode,
             email_otp_verified: false,

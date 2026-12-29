@@ -165,7 +165,8 @@ export async function POST(req: Request) {
     const shippingAddress = deliveryMethod === "ship" ? String(body?.shipping_address || "").trim().slice(0, 300) : "";
     const pickupSlot = deliveryMethod === "pickup" ? String(body?.pickup_slot || "").trim().slice(0, 80) : "";
     const note = String(body?.note || "").trim().slice(0, 500);
-    const requestedVoucherCode = String(body?.voucher_code || "").trim().toUpperCase().replace(/[-\s]+/g, "");
+    const rawVoucherCode = String(body?.voucher_code || "").trim().toUpperCase();
+    const requestedVoucherCode = rawVoucherCode.replace(/[-\s]+/g, "");
     const rawPointsUsed = Math.max(0, Math.floor(Number(body?.points_used) || 0));
     const rawIdemKey = req.headers.get("idempotency-key") || body?.idempotency_key || "";
     const cleanIdemKey = String(rawIdemKey)
@@ -271,16 +272,25 @@ export async function POST(req: Request) {
         Number(shipCfgSnap.exists ? shipCfgSnap.data()?.default_shipping_fee ?? SHIPPING_FEE : SHIPPING_FEE)
       );
 
-      // 2. Read voucher doc (if applied) — checks compact code doc ID first
+      // 2. Read voucher doc (if applied) — checks compact code doc ID, then raw hyphenated doc ID, then field query
       let voucherRef: FirebaseFirestore.DocumentReference | null = null;
       let voucherSnap: FirebaseFirestore.DocumentSnapshot | null = null;
       if (requestedVoucherCode) {
         voucherRef = db.collection("voucher_codes").doc(requestedVoucherCode);
         voucherSnap = await tx.get(voucherRef);
-        // Legacy fallback if original doc ID still has dashes
+        if (!voucherSnap.exists && rawVoucherCode && rawVoucherCode !== requestedVoucherCode) {
+          const rawRef = db.collection("voucher_codes").doc(rawVoucherCode);
+          const rawSnap = await tx.get(rawRef);
+          if (rawSnap.exists) {
+            voucherRef = rawRef;
+            voucherSnap = rawSnap;
+          }
+        }
+        // Legacy fallback if original doc ID is auto-generated or uses hyphens in code field
         if (!voucherSnap.exists) {
+          const candidates = Array.from(new Set([requestedVoucherCode, rawVoucherCode].filter(Boolean)));
           const qSnap = await tx.get(
-            db.collection("voucher_codes").where("code", "==", requestedVoucherCode).limit(1)
+            db.collection("voucher_codes").where("code", "in", candidates).limit(1)
           );
           if (!qSnap.empty) {
             voucherRef = qSnap.docs[0].ref;

@@ -235,7 +235,7 @@ export function CheckoutClient() {
             pickup_slot: delivery === "pickup" ? pickupSlot : "",
             note: note.trim(),
             items: cleanItems,
-            voucher_code: appliedVoucher ? appliedVoucher.code : "",
+            voucher_code: appliedVoucher ? (appliedVoucher.id || appliedVoucher.code) : "",
             points_used: clampedPoints,
           }),
         });

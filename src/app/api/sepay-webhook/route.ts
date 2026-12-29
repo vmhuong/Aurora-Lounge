@@ -25,6 +25,9 @@ function extractMerchCode(content: string): string {
 }
 
 export async function POST(req: Request) {
+  let lockDb: FirebaseFirestore.Firestore | null = null;
+  let safeRefId = "";
+  let acquiredTxLock = false;
   try {
     // Fail-closed webhook API key check (required in production)
     const expectedKey =
@@ -56,6 +59,7 @@ export async function POST(req: Request) {
     }
 
     const { adminDb } = await getAdminServices();
+    lockDb = adminDb;
 
     // Optional bank account validation against settings/payment
     try {
@@ -71,8 +75,8 @@ export async function POST(req: Request) {
       }
     } catch {}
 
-    // Atomic Firestore idempotency lock (only committed after reading; rolls back on transient errors!)
-    const safeRefId = rawRef ? rawRef.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120) : "";
+    // Atomic Firestore idempotency lock (rolls back in catch on transient errors so SePay retries cleanly!)
+    safeRefId = rawRef ? rawRef.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120) : "";
     if (safeRefId) {
       const txDocRef = adminDb.collection("sepay_transactions").doc(safeRefId);
       const isDuplicate = await adminDb.runTransaction(async (fTx) => {
@@ -90,6 +94,7 @@ export async function POST(req: Request) {
       if (isDuplicate) {
         return NextResponse.json({ ok: true, duplicate: true, ref: rawRef });
       }
+      acquiredTxLock = true;
     }
 
     const orderCode = extractMerchCode(content);
@@ -206,6 +211,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, matched: false, orderCode });
   } catch (err) {
     console.error("sepay-webhook error:", err);
+    if (acquiredTxLock && lockDb && safeRefId) {
+      await lockDb.collection("sepay_transactions").doc(safeRefId).delete().catch(() => {});
+    }
     return NextResponse.json({ error: "Webhook processing error" }, { status: 500 });
   }
 }

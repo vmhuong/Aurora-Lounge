@@ -788,16 +788,27 @@ export function AccountClient() {
   };
 
   const reviewByKey = new Map<string, MyReviewRow>();
+  const reviewByOrderName = new Map<string, MyReviewRow>();
   myReviews.forEach((r) => {
     if (r.order_id && r.product_id) {
       reviewByKey.set(buildReviewDocId(r.order_id, r.product_id), r);
     }
+    if (r.order_id && r.product_name) {
+      reviewByOrderName.set(`${r.order_id}__${r.product_name.trim().toLowerCase()}`, r);
+    }
   });
+  const findReviewForProduct = (orderId: string, productId: string, productName?: string) => {
+    const direct = reviewByKey.get(buildReviewDocId(orderId, productId));
+    if (direct) return direct;
+    const normName = String(productName || "").trim().toLowerCase();
+    return normName ? reviewByOrderName.get(`${orderId}__${normName}`) || null : null;
+  };
 
   const selectReviewProduct = (order: MerchOrderRow, productId: string) => {
     setSelectedReviewProductId(productId);
     setReviewError(null);
-    const existing = reviewByKey.get(buildReviewDocId(order.id, productId));
+    const prod = groupOrderReviewProducts(order.items || []).find((p) => p.productId === productId);
+    const existing = findReviewForProduct(order.id, productId, prod?.name);
     if (existing) {
       setReviewStars(existing.rating);
       setReviewText(existing.comment);
@@ -811,7 +822,7 @@ export function AccountClient() {
     const orderProducts = groupOrderReviewProducts(order.items || []);
     if (orderProducts.length === 0) return;
     const firstUnreviewed = orderProducts.find(
-      (p) => !reviewByKey.has(buildReviewDocId(order.id, p.productId))
+      (p) => !findReviewForProduct(order.id, p.productId, p.name)
     );
     const targetId =
       preferredProductId || firstUnreviewed?.productId || orderProducts[0].productId;
@@ -834,8 +845,10 @@ export function AccountClient() {
     );
     if (!activeProduct) return;
 
-    const existing = reviewByKey.get(
-      buildReviewDocId(reviewModalOrder.id, activeProduct.productId)
+    const existing = findReviewForProduct(
+      reviewModalOrder.id,
+      activeProduct.productId,
+      activeProduct.name
     );
     const isEdit = Boolean(existing);
     if (isEdit && existing && !canEditReview(existing.edit_count)) {
@@ -2123,7 +2136,7 @@ export function AccountClient() {
                 const reviewedProducts = orderProducts
                   .map((p) => ({
                     product: p,
-                    review: reviewByKey.get(buildReviewDocId(o.id, p.productId)) || null,
+                    review: findReviewForProduct(o.id, p.productId, p.name),
                   }));
                 const reviewedCount = reviewedProducts.filter((x) => Boolean(x.review)).length;
                 const editableCount = reviewedProducts.filter(
@@ -2309,9 +2322,11 @@ export function AccountClient() {
           orderProducts.find((p) => p.productId === selectedReviewProductId) ||
           orderProducts[0];
         if (!activeProduct) return null;
-        const activeReview =
-          reviewByKey.get(buildReviewDocId(reviewModalOrder.id, activeProduct.productId)) ||
-          null;
+        const activeReview = findReviewForProduct(
+          reviewModalOrder.id,
+          activeProduct.productId,
+          activeProduct.name
+        );
         const isEditMode = Boolean(activeReview);
         const isLocked = Boolean(activeReview && !canEditReview(activeReview.edit_count));
 
@@ -2361,8 +2376,10 @@ export function AccountClient() {
                     </div>
                     <div className="space-y-1.5">
                       {orderProducts.map((p) => {
-                        const rev = reviewByKey.get(
-                          buildReviewDocId(reviewModalOrder.id, p.productId)
+                        const rev = findReviewForProduct(
+                          reviewModalOrder.id,
+                          p.productId,
+                          p.name
                         );
                         const selected = p.productId === activeProduct.productId;
                         const locked = Boolean(rev && !canEditReview(rev.edit_count));
