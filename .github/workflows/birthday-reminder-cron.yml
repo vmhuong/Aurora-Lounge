@@ -2,8 +2,8 @@ name: Birthday Voucher Expiry Reminder
 
 on:
   schedule:
-    # Chay luc 09:30 sang gio VN (02:30 UTC) ngay 25-28 hang thang de nhac truoc han 3 ngay
-    - cron: "30 2 25-28 * *"
+    # Chay luc 09:37 sang gio VN (02:37 UTC) ngay 25-28 hang thang (dung phut le tranh tac queue) de nhac truoc han 3 ngay
+    - cron: "37 2 25-28 * *"
   workflow_dispatch:
 
 jobs:
