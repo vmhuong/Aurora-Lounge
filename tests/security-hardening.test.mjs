@@ -303,3 +303,20 @@ test("non-blocking auth hydration uses lightweight /api/member/summary", () => {
   assert.doesNotMatch(summaryRouteSrc, /collection\("orders"\)/);
   assert.doesNotMatch(summaryRouteSrc, /collection\("phone_link_requests"\)/);
 });
+
+test("full audit remediation invariants (QR cancel, vouchers, merch RBAC, attach-member)", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const appProviderSrc = fs.readFileSync(path.join(root, "src/components/AppProvider.tsx"), "utf8");
+  const vouchersSrc = fs.readFileSync(path.join(root, "src/app/api/member/vouchers/route.ts"), "utf8");
+  const updateStatusSrc = fs.readFileSync(path.join(root, "src/app/api/merch/update-status/route.ts"), "utf8");
+  const attachMemberSrc = fs.readFileSync(path.join(root, "src/app/api/pos/attach-member/route.ts"), "utf8");
+
+  assert.doesNotMatch(appProviderSrc, /updateDoc\(doc\(db,\s*"merch_orders"/);
+  assert.match(appProviderSrc, /fetch\("\/api\/merch\/cancel-order"/);
+  assert.match(vouchersSrc, /rawStatus\s*===\s*"disabled"\)\s*return;/);
+  assert.doesNotMatch(updateStatusSrc, /const isStaff\s*=\s*decoded\.staff\s*===\s*true/);
+  assert.match(updateStatusSrc, /decoded\.cashier\s*===\s*true/);
+  assert.match(attachMemberSrc, /linked_email:/);
+  assert.match(attachMemberSrc, /linked_uid:/);
+  assert.match(attachMemberSrc, /prevVoucherId/);
+});

@@ -56,9 +56,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Phiên đăng nhập không hợp lệ." }, { status: 401, headers });
     }
 
-    const isStaff = decoded.staff === true || decoded.manager === true || decoded.admin === true;
-    if (!isStaff) {
-      return NextResponse.json({ error: "Chỉ nhân viên / quản lý mới có quyền cập nhật đơn." }, { status: 403, headers });
+    const roleNorm = String(decoded.role || "").trim().toLowerCase();
+    const canUpdate =
+      decoded.admin === true ||
+      decoded.manager === true ||
+      decoded.cashier === true ||
+      roleNorm === "cashier";
+    if (!canUpdate) {
+      return NextResponse.json(
+        { error: "Chỉ Quản trị viên / Quản lý / Thu ngân mới có quyền cập nhật đơn." },
+        { status: 403, headers }
+      );
     }
 
     const body = await req.json();

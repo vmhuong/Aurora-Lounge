@@ -296,6 +296,20 @@ export async function POST(req: Request) {
       };
 
       const batch = db.batch();
+      const prevVoucher = tData.applied_voucher as Record<string, unknown> | undefined;
+      const prevVoucherId = String(prevVoucher?.id || prevVoucher?.code || "").trim();
+      if (prevVoucherId) {
+        const vRef = db.collection("voucher_codes").doc(prevVoucherId);
+        const vSnap = await vRef.get();
+        if (vSnap.exists && String(vSnap.data()?.status || "").toLowerCase() === "applied") {
+          batch.update(vRef, {
+            status: "available",
+            applied_table: FieldValue.delete(),
+            applied_at: FieldValue.delete(),
+            updated_at: FieldValue.serverTimestamp(),
+          });
+        }
+      }
       batch.set(
         sessionRef,
         {
@@ -367,7 +381,9 @@ export async function POST(req: Request) {
       id: custDoc.id,
       name: custName,
       phone,
-      email: String(c.email || ""),
+      email: String(c.linked_email || c.email || ""),
+      linked_email: String(c.linked_email || c.email || ""),
+      linked_uid: String(c.linked_uid || ""),
       tier,
       points,
       total_spend: totalSpend,

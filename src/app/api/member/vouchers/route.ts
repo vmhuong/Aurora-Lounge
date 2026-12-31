@@ -56,6 +56,7 @@ export async function GET(req: Request) {
         const validFromMs = toMillis(v.valid_from);
         const validToMs = toMillis(v.valid_to);
         const rawStatus = String(v.status || "available");
+        if (rawStatus === "disabled") return;
         const isExpired = validToMs > 0 && now > validToMs && rawStatus !== "used";
         const isUpcoming = validFromMs > 0 && now < validFromMs && rawStatus === "available";
         const computedStatus =

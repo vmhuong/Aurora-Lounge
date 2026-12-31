@@ -845,19 +845,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const handleCancelFromQr = async () => {
     if (!qrModal) return;
-    if (db && qrModal.docId) {
-      try {
-        await updateDoc(doc(db, "merch_orders", qrModal.docId), {
-          status: "cancelled",
-          cancel_reason: "Khách hủy khi chờ thanh toán",
-          updated_at: serverTimestamp(),
-        });
-      } catch {
-        // ignore
-      }
+    if (!qrModal.docId) {
+      setQrModal(null);
+      return;
     }
-    setQrModal(null);
-    showToast(`Đã hủy đơn ${qrModal.code}.`);
+    try {
+      const idToken = await auth?.currentUser?.getIdToken();
+      if (!idToken) {
+        showToast("Vui lòng đăng nhập lại để hủy đơn hàng.");
+        return;
+      }
+      const res = await fetch("/api/merch/cancel-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orderId: qrModal.docId,
+          reason: "Khách hủy khi chờ thanh toán",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data?.error || "Không thể hủy đơn hàng lúc này.");
+        return;
+      }
+      setQrModal(null);
+      showToast(`Đã hủy đơn ${qrModal.code}.`);
+    } catch {
+      showToast("Lỗi kết nối khi hủy đơn hàng. Vui lòng thử lại.");
+    }
   };
 
   const qrMemo = qrModal ? buildMerchMemo(qrModal.code) : "";
