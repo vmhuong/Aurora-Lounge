@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
 import { safeEqualString } from "@/lib/otp-crypto";
+import { resolveCustomerInTransaction } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -106,8 +107,10 @@ async function runExpireBookings() {
 
         const tableRef = tableId ? db.collection("tables").doc(tableId) : null;
         const tableSnap = tableRef ? await tx.get(tableRef) : null;
-        const custRef = phone.length >= 9 ? db.collection("customers").doc(phone) : null;
-        const custSnap = custRef ? await tx.get(custRef) : null;
+        const resolvedCust =
+          phone.length >= 9 ? await resolveCustomerInTransaction(db, tx, phone) : null;
+        const custRef = resolvedCust ? resolvedCust.ref : null;
+        const custSnap = resolvedCust ? resolvedCust.snap : null;
 
         // Writes
         tx.update(docSnap.ref, {

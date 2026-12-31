@@ -373,6 +373,9 @@ export async function POST(req: Request) {
         userPatch.previous_linked_phone = existingPhone;
         userPatch.phone_change_count = changeCount + 1;
         userPatch.phone_changed_at = FieldValue.serverTimestamp();
+      } else {
+        // Prevent double-counting pre-link spend if phone is later unlinked & re-linked
+        userPatch.unlinked_spend = 0;
       }
       tx.set(userRef, userPatch, { merge: true });
 

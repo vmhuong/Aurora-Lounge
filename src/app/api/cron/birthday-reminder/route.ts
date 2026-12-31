@@ -74,12 +74,7 @@ export async function GET(req: Request) {
       continue;
     }
     const logId = `bday_remind_${docSnap.id}`;
-    const existing = await db.collection("crm_send_logs").doc(logId).get();
-    if (existing.exists) {
-      skippedCount++;
-      continue;
-    }
-
+    const logRef = db.collection("crm_send_logs").doc(logId);
     const code = String(v.code || docSnap.id);
     const amount = Number(v.value || 0);
     const expStr = new Date(validToMs).toLocaleDateString("vi-VN", {
@@ -88,6 +83,28 @@ export async function GET(req: Request) {
       month: "2-digit",
       year: "numeric",
     });
+
+    // Atomic claim lock prevents duplicate reminder emails if two cron invocations overlap
+    try {
+      await logRef.create({
+        type: "birthday_reminder",
+        recipient_email: email,
+        recipient_uid: String(v.target_uid || ""),
+        voucher_code: code,
+        amount,
+        status: "sending",
+        sent_by: "cron",
+        created_at: FieldValue.serverTimestamp(),
+      });
+    } catch (lockErr: unknown) {
+      const errCode = (lockErr as { code?: number | string })?.code;
+      const errMsg = lockErr instanceof Error ? lockErr.message.toLowerCase() : "";
+      if (errCode === 6 || errCode === "ALREADY_EXISTS" || errMsg.includes("already exists")) {
+        skippedCount++;
+        continue;
+      }
+      throw lockErr;
+    }
 
     try {
       const html = `
@@ -102,19 +119,14 @@ export async function GET(req: Request) {
         </div>
       `;
       await sendEmail(email, `Nhắc nhẹ: Voucher sinh nhật ${formatVND(amount)} sắp hết hạn (${expStr})`, html);
-      await db.collection("crm_send_logs").doc(logId).set({
-        type: "birthday_reminder",
-        recipient_email: email,
-        recipient_uid: String(v.target_uid || ""),
-        voucher_code: code,
-        amount,
+      await logRef.update({
         status: "sent",
-        sent_by: "cron",
         sent_at: FieldValue.serverTimestamp(),
       });
       sentCount++;
     } catch (err) {
       console.warn("birthday reminder failed for", code, err);
+      await logRef.delete().catch(() => {});
     }
   }
 
