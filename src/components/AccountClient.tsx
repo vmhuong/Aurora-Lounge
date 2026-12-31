@@ -111,7 +111,7 @@ const BOOKING_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
 
 const GOOGLE_MAPS_REVIEW_URL =
   process.env.NEXT_PUBLIC_GOOGLE_MAPS_REVIEW_URL ||
-  "https://www.google.com/maps/search/?api=1&query=Aurora+Coffee+%26+Lounge+Quan+1+TP+HCM";
+  "https://www.google.com/maps/search/?api=1&query=Aurora+Coffee+%26+Lounge+So+123+Duong+Ven+Ho+Ha+Noi";
 
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   pending_payment: { label: "Chờ CK", cls: "text-amber-700" },
