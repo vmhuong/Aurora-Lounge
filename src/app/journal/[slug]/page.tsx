@@ -111,7 +111,7 @@ export default async function JournalDetailPage({
         image: event!.img ? [event!.img] : undefined,
         location: {
           "@type": "Place",
-          name: `${SITE_NAME} — ${event!.zone || "Quận 1"}`,
+          name: `${SITE_NAME} — ${event!.zone || "Ven Hồ, Hà Nội"}`,
         },
       }
     : {
@@ -224,7 +224,7 @@ export default async function JournalDetailPage({
               </div>
             ) : (
               <p className="text-xs text-stonebg/75 leading-relaxed">
-                Ghé quán tại Quận 1 (07:00 – 23:00 mỗi ngày) để thưởng thức cà phê rang mộc và không gian yên tĩnh.
+                Ghé quán tại Số 123 Đường Ven Hồ, Hà Nội (07:00 – 23:00 mỗi ngày) để thưởng thức cà phê rang mộc và không gian yên tĩnh.
               </p>
             )}
             <EventBookingCta

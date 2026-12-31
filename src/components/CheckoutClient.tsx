@@ -332,7 +332,7 @@ export function CheckoutClient() {
                 <Store className="w-5 h-5 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-sm">Nhận tại quán · 0đ</div>
-                  <div className="opacity-75 mt-0.5">Ghé quầy Aurora Quận 1 lấy hàng</div>
+                  <div className="opacity-75 mt-0.5">Ghé quầy Aurora (123 Đường Ven Hồ, Hà Nội) lấy hàng</div>
                 </div>
               </button>
               <button

@@ -32,7 +32,7 @@ export default async function HomePage() {
         <div className="lg:col-span-5 pt-28 md:pt-32 pb-12 px-6 md:px-12 flex flex-col justify-between">
           <div>
             <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.22em] text-terra mb-6">
-              <span className="w-8 h-px bg-terra" /> 07:00 – 23:00 · Quận 1
+              <span className="w-8 h-px bg-terra" /> 07:00 – 23:00 · Ven Hồ, Hà Nội
             </div>
             <h1 className="font-grotesk font-semibold text-4xl sm:text-5xl xl:text-[4.2rem] leading-[1.02] tracking-[-0.03em]">
               Chọn đúng góc ngồi{" "}
@@ -127,7 +127,7 @@ export default async function HomePage() {
                 <div className="bg-forest text-stonebg rounded-sm p-5 float-soft shadow-xl">
                   <div className="font-grotesk font-bold text-3xl text-ochre">4.9★</div>
                   <div className="text-[11px] text-stonebg/75 mt-1 leading-snug">
-                    Không gian cà phê &amp; lounge được yêu thích tại Quận 1
+                    Không gian cà phê &amp; lounge được yêu thích bên Ven Hồ, Hà Nội
                   </div>
                 </div>
               </div>
@@ -140,7 +140,7 @@ export default async function HomePage() {
             </div>
             <h2 className="font-grotesk font-semibold text-3xl md:text-5xl tracking-tight leading-[1.08]">
               Một khoảng lặng ấm áp giữa{" "}
-              <span className="font-serif italic font-normal text-terra">nhịp phố</span> Quận 1.
+              <span className="font-serif italic font-normal text-terra">nhịp phố</span> Hà Nội.
             </h2>
             <p className="text-sm md:text-[15px] text-forest/75 leading-relaxed">
               Aurora bắt đầu từ niềm tin rằng một quán cà phê đẹp không chỉ nằm ở ly đồ uống ngon, mà còn ở{" "}
@@ -424,7 +424,7 @@ export default async function HomePage() {
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
             <div className="max-w-xl">
               <p className="text-[11px] font-mono uppercase tracking-[0.24em] text-ochre mb-3">
-                Visit Aurora · Quận 1, TP. HCM
+                Visit Aurora · Số 123 Đường Ven Hồ, Hà Nội
               </p>
               <h2 className="font-grotesk font-semibold text-3xl md:text-5xl tracking-tight leading-[1.06]">
                 Hẹn bạn tại góc bàn{" "}

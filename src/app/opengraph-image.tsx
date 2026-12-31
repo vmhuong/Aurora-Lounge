@@ -56,7 +56,7 @@ export default function OpenGraphImage() {
               textTransform: "uppercase",
             }}
           >
-            07:00 – 23:00 · QUẬN 1
+            07:00 – 23:00 · HÀ NỘI
           </div>
         </div>
 

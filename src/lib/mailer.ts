@@ -61,7 +61,7 @@ export function wrapAuroraEmailHtml(params: {
       ${params.bodyHtml}
       ${ctaBlock}
       <p style="font-size:11px;color:#6c726d;margin-top:22px;padding-top:14px;border-top:1px solid #e4dfd5;">
-        Cần hỗ trợ nhanh? Gọi hotline <strong>0363 292 271</strong> · Aurora Coffee &amp; Lounge, Quận 1, TP. HCM.
+        Cần hỗ trợ nhanh? Gọi hotline <strong>0363 292 271</strong> · Aurora Coffee &amp; Lounge, Số 123 Đường Ven Hồ, Hà Nội.
       </p>
     </div>
   `;

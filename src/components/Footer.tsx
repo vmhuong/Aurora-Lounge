@@ -55,9 +55,21 @@ export function Footer() {
             <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-ochre mb-2">
               Chính sách
             </div>
-            <p>Chỉ thanh toán VietQR / SePay</p>
-            <p>Dùng điểm ≤ 20% tiền hàng</p>
-            <p>Đổi trả lỗi trong 7 ngày</p>
+            <p>
+              <Link href="/chinh-sach-doi-tra" className="hover:text-white transition">
+                Chính sách đổi trả &amp; hoàn tiền
+              </Link>
+            </p>
+            <p>
+              <Link href="/chinh-sach-bao-mat" className="hover:text-white transition">
+                Chính sách bảo mật thông tin
+              </Link>
+            </p>
+            <p>
+              <Link href="/dieu-khoan-su-dung" className="hover:text-white transition">
+                Điều khoản sử dụng
+              </Link>
+            </p>
           </div>
         </div>
       </footer>

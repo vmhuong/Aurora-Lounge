@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     template: `%s | ${SITE_NAME}`,
   },
   description:
-    "Không gian cà phê & lounge tại Quận 1 với sơ đồ 3D đặt bàn trực quan 3 tầng, hạt Arabica rang mộc Cầu Đất, gốm thủ công và đêm nhạc Acoustic.",
+    "Không gian cà phê & lounge tại Ven Hồ, Hà Nội với sơ đồ 3D đặt bàn trực quan 3 tầng, hạt Arabica rang mộc Cầu Đất, gốm thủ công và đêm nhạc Acoustic.",
   openGraph: {
     type: "website",
     locale: "vi_VN",
@@ -60,7 +60,8 @@ const cafeJsonLd = {
   telephone: HOTLINE_NUMBER,
   address: {
     "@type": "PostalAddress",
-    addressLocality: SITE_ADDRESS,
+    streetAddress: "Số 123 Đường Ven Hồ",
+    addressLocality: "Hà Nội",
     addressCountry: "VN",
   },
   openingHours: "Mo-Su 07:00-23:00",
