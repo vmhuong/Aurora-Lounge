@@ -193,14 +193,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Không tìm thấy bàn." }, { status: 404, headers });
     }
 
-    // 2. Load authoritative dishes from Firestore (reject unknown dish IDs!)
-    const uniqueDishIds = Array.from(
-      new Set(
-        rawItems
-          .map((it) => String((it as Record<string, unknown>)?.dish_id || (it as Record<string, unknown>)?.id || "").trim())
-          .filter(Boolean)
-      )
-    );
+    // 2. Load authoritative dishes + combo child dishes from Firestore (reject unknown parent dish IDs!)
+    const idSet = new Set<string>();
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== "object") continue;
+      const it = raw as Record<string, unknown>;
+      const parentId = String(it.dish_id || it.id || "").trim();
+      if (parentId) idSet.add(parentId);
+      if (Array.isArray(it.combo_selection)) {
+        for (const cs of it.combo_selection.slice(0, 30)) {
+          if (!cs || typeof cs !== "object") continue;
+          const cObj = cs as Record<string, unknown>;
+          const childId = String(cObj.dish_id || cObj.id || "").trim();
+          if (childId) idSet.add(childId);
+        }
+      }
+    }
+    const uniqueDishIds = Array.from(idSet);
     if (uniqueDishIds.length === 0) {
       return NextResponse.json({ error: "Danh sách món không hợp lệ." }, { status: 400, headers });
     }
@@ -212,6 +221,30 @@ export async function POST(req: Request) {
     dishSnaps.forEach((s) => {
       if (s.exists) dishMap.set(s.id, { id: s.id, ...(s.data() || {}) });
     });
+    // Also fetch any child dish IDs referenced inside combo_groups when client omits dish_id
+    const missingGroupChildIds = new Set<string>();
+    for (const dbD of dishMap.values()) {
+      if (Array.isArray(dbD.combo_groups)) {
+        for (const g of dbD.combo_groups) {
+          const gItems = g && typeof g === "object" && Array.isArray((g as Record<string, unknown>).items)
+            ? ((g as Record<string, unknown>).items as unknown[])
+            : [];
+          for (const gi of gItems) {
+            if (!gi || typeof gi !== "object") continue;
+            const cid = String((gi as Record<string, unknown>).dish_id || (gi as Record<string, unknown>).id || "").trim();
+            if (cid && !dishMap.has(cid)) missingGroupChildIds.add(cid);
+          }
+        }
+      }
+    }
+    if (missingGroupChildIds.size > 0) {
+      const extraSnaps = await Promise.all(
+        Array.from(missingGroupChildIds).map((id) => db.collection("dishes").doc(id).get())
+      );
+      extraSnaps.forEach((s) => {
+        if (s.exists) dishMap.set(s.id, { id: s.id, ...(s.data() || {}) });
+      });
+    }
 
     const nowMs = Date.now();
     const cleanItems: Array<Record<string, unknown>> = [];
@@ -248,7 +281,32 @@ export async function POST(req: Request) {
         computeOptionExtraFromDish(dbDish, item.selected_options, item.combo_selection);
       const unitPrice = basePrice + optionsPrice;
       const qty = Math.max(1, Math.min(50, Math.floor(Number(item.quantity) || 1)));
-      const vatRate = Number(dbDish.vat_rate) === 10 ? 10 : 8;
+      const isComboItem = Boolean(dbDish.is_combo || item.is_combo);
+      let vatRate = Number(dbDish.vat_rate) === 10 ? 10 : 8;
+      if (isComboItem && vatRate !== 10 && safeComboSelection.length > 0) {
+        const nameToGroupChildId = new Map<string, string>();
+        if (Array.isArray(dbDish.combo_groups)) {
+          for (const g of dbDish.combo_groups) {
+            const gItems = g && typeof g === "object" && Array.isArray((g as Record<string, unknown>).items)
+              ? ((g as Record<string, unknown>).items as unknown[])
+              : [];
+            for (const gi of gItems) {
+              if (!gi || typeof gi !== "object") continue;
+              const rec = gi as Record<string, unknown>;
+              const nm = String(rec.name || rec.dish_name || "").trim().toLowerCase();
+              const cid = String(rec.dish_id || rec.id || "").trim();
+              if (nm && cid) nameToGroupChildId.set(nm, cid);
+            }
+          }
+        }
+        const hasAlcoholChild = safeComboSelection.some((cs) => {
+          const cid = String(cs.dish_id || "").trim() || nameToGroupChildId.get(String(cs.name || "").trim().toLowerCase()) || "";
+          if (!cid) return false;
+          const childDish = dishMap.get(cid);
+          return Boolean(childDish && Number(childDish.vat_rate) === 10);
+        });
+        if (hasAlcoholChild) vatRate = 10;
+      }
 
       calculatedTotal += unitPrice * qty;
       cleanItems.push({
@@ -262,7 +320,7 @@ export async function POST(req: Request) {
         options_summary: String(item.options_summary || "").trim().slice(0, 300),
         options_summary_en: String(item.options_summary_en || "").trim().slice(0, 300),
         selected_options: safeSelectedOptions,
-        is_combo: Boolean(dbDish.is_combo || item.is_combo),
+        is_combo: isComboItem,
         combo_selection: safeComboSelection,
         combo_summary: String(item.combo_summary || "").trim().slice(0, 400),
         quantity: qty,

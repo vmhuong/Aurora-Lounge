@@ -89,3 +89,22 @@ test("merch-review Vietnamese name sanitization avoids collisions", () => {
   assert.notEqual(a, b);
   assert.equal(a, c);
 });
+
+test("combo VAT elevates to 10% when any selected child dish has vat_rate === 10", () => {
+  const resolveComboVat = (comboVatRate, selectedChildren, dishMap) => {
+    if (Number(comboVatRate) === 10) return 10;
+    const hasAlcohol = selectedChildren.some((c) => {
+      const d = dishMap.get(c.dish_id);
+      return Boolean(d && Number(d.vat_rate) === 10);
+    });
+    return hasAlcohol ? 10 : 8;
+  };
+  const dishMap = new Map([
+    ["tea", { vat_rate: 8 }],
+    ["snack", { vat_rate: 8 }],
+    ["mojito", { vat_rate: 10 }],
+  ]);
+  assert.equal(resolveComboVat(8, [{ dish_id: "snack" }, { dish_id: "tea" }], dishMap), 8);
+  assert.equal(resolveComboVat(8, [{ dish_id: "snack" }, { dish_id: "mojito" }], dishMap), 10);
+  assert.equal(resolveComboVat(10, [{ dish_id: "snack" }, { dish_id: "tea" }], dishMap), 10);
+});
