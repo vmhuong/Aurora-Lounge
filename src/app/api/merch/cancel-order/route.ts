@@ -18,7 +18,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const isLocal =
+    process.env.NODE_ENV !== "production" &&
+    Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -130,9 +132,20 @@ export async function POST(req: Request) {
       }
 
       // 2. ALL remaining reads BEFORE any writes (Firestore requirement)
-      const usedVoucherCode = String(order.voucher_code || "").trim().toUpperCase();
-      const vRef = usedVoucherCode ? db.collection("voucher_codes").doc(usedVoucherCode) : null;
-      const vSnap = vRef ? await tx.get(vRef) : null;
+      // Preserve exact casing for legacy mixed-case auto-ID voucher docs, fallback to uppercase
+      const rawVoucherCode = String(order.voucher_code || "").trim();
+      let vRef: FirebaseFirestore.DocumentReference | null = rawVoucherCode
+        ? db.collection("voucher_codes").doc(rawVoucherCode)
+        : null;
+      let vSnap = vRef ? await tx.get(vRef) : null;
+      if (rawVoucherCode && (!vSnap || !vSnap.exists) && rawVoucherCode.toUpperCase() !== rawVoucherCode) {
+        const upperRef = db.collection("voucher_codes").doc(rawVoucherCode.toUpperCase());
+        const upperSnap = await tx.get(upperRef);
+        if (upperSnap.exists) {
+          vRef = upperRef;
+          vSnap = upperSnap;
+        }
+      }
 
       const shouldRefundStock = Boolean(order.stock_reserved && !order.stock_refunded);
       const grouped = new Map<string, Array<{ variant: string; qty: number }>>();
@@ -211,7 +224,7 @@ export async function POST(req: Request) {
             applied_table: FieldValue.delete(),
             updated_at: FieldValue.serverTimestamp(),
           });
-          refundedVoucher = usedVoucherCode;
+          refundedVoucher = String(vd.code || vSnap.id);
         }
       }
 

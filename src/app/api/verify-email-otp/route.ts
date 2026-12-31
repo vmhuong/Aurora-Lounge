@@ -67,8 +67,9 @@ export async function POST(req: Request) {
     const redis = getRedis();
     if (redis) {
       const key = `aurora:otp:${decoded.uid}`;
+      const attemptKey = `aurora:otp:att:${decoded.uid}`;
       const raw = await redis.get<
-        string | { otpHash?: string; otp?: string; phone: string; mode: string; attempts: number; expiresAt?: number }
+        string | { otpHash?: string; otp?: string; phone: string; mode: string; attempts?: number; expiresAt?: number }
       >(key);
       if (!raw) {
         return NextResponse.json(
@@ -78,17 +79,10 @@ export async function POST(req: Request) {
       }
       const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
       if (parsed.expiresAt && Date.now() > Number(parsed.expiresAt)) {
-        await redis.del(key);
+        await Promise.all([redis.del(key), redis.del(attemptKey)]);
         return NextResponse.json(
           { error: "Mã OTP đã hết hạn. Vui lòng gửi lại mã mới." },
           { status: 400 }
-        );
-      }
-      if (Number(parsed.attempts || 0) >= 5) {
-        await redis.del(key);
-        return NextResponse.json(
-          { error: "Bạn đã nhập sai OTP quá 5 lần. Vui lòng gửi lại mã mới." },
-          { status: 429 }
         );
       }
       const expectedHash = hashOtpCode(otp, `${decoded.uid}|${phone}|${parsed.mode || "link"}`);
@@ -98,17 +92,23 @@ export async function POST(req: Request) {
           ? safeEqualString(String(parsed.otpHash), expectedHash)
           : safeEqualString(String(parsed.otp || ""), otp));
       if (!valid) {
-        await redis.set(
-          key,
-          JSON.stringify({ ...parsed, attempts: Number(parsed.attempts || 0) + 1 }),
-          { ex: 600 }
-        );
+        const attempts = await redis.incr(attemptKey);
+        if (attempts === 1) {
+          await redis.expire(attemptKey, 600);
+        }
+        if (attempts >= 5) {
+          await Promise.all([redis.del(key), redis.del(attemptKey)]);
+          return NextResponse.json(
+            { error: "Bạn đã nhập sai OTP quá 5 lần. Vui lòng gửi lại mã mới." },
+            { status: 429 }
+          );
+        }
         return NextResponse.json(
           { error: "Mã OTP không chính xác. Vui lòng kiểm tra lại hộp thư." },
           { status: 400 }
         );
       }
-      await redis.del(key);
+      await Promise.all([redis.del(key), redis.del(attemptKey)]);
     } else {
       const otpRef = db.collection("email_otps").doc(decoded.uid);
       const otpTx = await db.runTransaction(async (tx) => {
@@ -228,7 +228,24 @@ export async function POST(req: Request) {
       ]);
 
       const activeCustSnap = custSnap.exists ? custSnap : legacyFresh && legacyFresh.exists ? legacyFresh : null;
-      let points = typeof uData.points_balance === "number" ? uData.points_balance : 0;
+      const oldData = oldCustSnap && oldCustSnap.exists ? oldCustSnap.data() || {} : null;
+      const oldBelongsToUser = Boolean(
+        oldData &&
+          (String(oldData.linked_uid || "") === decoded.uid ||
+            String(oldData.linked_email || "").trim().toLowerCase() === email)
+      );
+      const transferOldPts =
+        isChange && oldBelongsToUser && oldData
+          ? Math.max(0, Number(oldData.points ?? oldData.points_balance ?? 0))
+          : 0;
+      const transferOldSpend =
+        isChange && oldBelongsToUser && oldData
+          ? Math.max(0, Number(oldData.total_spend ?? oldData.totalSpend ?? 0))
+          : 0;
+
+      // Authoritative balance: transfer from old phone atomically instead of duplicating uData.points_balance!
+      let points = isChange ? transferOldPts : Number(uData.points_balance || 0);
+      let newSpend = isChange ? transferOldSpend : Number(uData.unlinked_spend || 0);
 
       if (activeCustSnap) {
         const cData = activeCustSnap.data() || {};
@@ -240,16 +257,16 @@ export async function POST(req: Request) {
             `Số điện thoại ${phone} đã được liên kết với một email khác. Không thể liên kết đè.`
           );
         }
-        const existingPts = Number(cData.points ?? cData.points_balance ?? 0);
-        const existingSpend = Number(cData.total_spend ?? cData.totalSpend ?? 0);
+        const existingPts = Math.max(0, Number(cData.points ?? cData.points_balance ?? 0));
+        const existingSpend = Math.max(0, Number(cData.total_spend ?? cData.totalSpend ?? 0));
         if (!cUid && !cEmail && !staffMatch && (existingPts > 0 || existingSpend > 0)) {
           throw new HttpError(
             409,
             "SĐT này đã có điểm tích lũy tại quầy. Vui lòng tạo yêu cầu để Admin duyệt tại cửa hàng."
           );
         }
-        if (typeof cData.points === "number") points = cData.points;
-        else if (typeof cData.points_balance === "number") points = cData.points_balance;
+        points = existingPts + transferOldPts;
+        newSpend = existingSpend + transferOldSpend;
       }
 
       const emailPrefix = email.includes("@") ? email.split("@")[0] : "";
@@ -270,6 +287,8 @@ export async function POST(req: Request) {
           phone,
           linked_uid: decoded.uid,
           linked_email: email,
+          points,
+          total_spend: newSpend,
           updated_at: FieldValue.serverTimestamp(),
         };
         if (!cData.name) custPatch.name = displayName;
@@ -290,9 +309,9 @@ export async function POST(req: Request) {
             linked_uid: decoded.uid,
             linked_email: email,
             birthday: typeof uData.birthday === "string" ? uData.birthday : "",
-            points: points,
-            total_spend: Number(uData.unlinked_spend || 0),
-            tier: "member",
+            points,
+            total_spend: newSpend,
+            tier: newSpend >= 15_000_000 ? "diamond" : newSpend >= 5_000_000 ? "gold" : newSpend >= 2_000_000 ? "silver" : "member",
             created_at: FieldValue.serverTimestamp(),
             updated_at: FieldValue.serverTimestamp(),
           },
@@ -300,22 +319,37 @@ export async function POST(req: Request) {
         );
       }
 
-      // Unlink previous customer phone cleanly
-      if (oldCustRef && oldCustSnap && oldCustSnap.exists) {
-        const oldData = oldCustSnap.data() || {};
-        if (
-          String(oldData.linked_uid || "") === decoded.uid ||
-          String(oldData.linked_email || "").trim().toLowerCase() === email
-        ) {
-          tx.set(
-            oldCustRef,
-            {
-              linked_uid: FieldValue.delete(),
-              linked_email: FieldValue.delete(),
-              updated_at: FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-          );
+      // Unlink previous customer phone AND zero out transferred balance to prevent 2× duplication!
+      if (oldCustRef && oldCustSnap && oldCustSnap.exists && oldBelongsToUser) {
+        tx.set(
+          oldCustRef,
+          {
+            linked_uid: FieldValue.delete(),
+            linked_email: FieldValue.delete(),
+            points: 0,
+            points_balance: 0,
+            total_spend: 0,
+            updated_at: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        if (transferOldPts > 0 || transferOldSpend > 0) {
+          tx.set(db.collection("loyalty_transactions").doc(), {
+            customer_phone: existingPhone,
+            type: "phone_transfer_out",
+            points_change: -transferOldPts,
+            amount: transferOldSpend,
+            note: `Chuyển điểm sang SĐT mới ${phone} (${email})`,
+            created_at: FieldValue.serverTimestamp(),
+          });
+          tx.set(db.collection("loyalty_transactions").doc(), {
+            customer_phone: phone,
+            type: "phone_transfer_in",
+            points_change: transferOldPts,
+            amount: transferOldSpend,
+            note: `Nhận điểm chuyển từ SĐT cũ ${existingPhone} (${email})`,
+            created_at: FieldValue.serverTimestamp(),
+          });
         }
       }
       if (oldLockRef && oldLockSnap && oldLockSnap.exists && String(oldLockSnap.data()?.uid || "") === decoded.uid) {

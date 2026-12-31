@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
+import { getRateLimiter } from "@/lib/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const isLocal =
+    process.env.NODE_ENV !== "production" &&
+    Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -38,9 +41,20 @@ export async function POST(req: Request) {
     }
 
     const { adminAuth, adminDb: db } = await getAdminServices();
-    const decoded = await adminAuth.verifyIdToken(token);
+    let decoded;
+    try {
+      decoded = await adminAuth.verifyIdToken(token);
+    } catch {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
+    }
     if (decoded.staff !== true && decoded.manager !== true && decoded.admin !== true) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403, headers });
+    }
+
+    const limiter = getRateLimiter("admin-reconcile", 10, "1 m");
+    const rl = await limiter.limit(decoded.uid);
+    if (!rl.success) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429, headers });
     }
 
     const pendingCutoffMs = Date.now() - 30 * 60 * 1000;

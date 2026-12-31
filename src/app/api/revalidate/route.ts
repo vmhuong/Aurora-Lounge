@@ -8,18 +8,21 @@ const ALLOWED_ORIGINS = new Set([
   "https://qr-ordering-system-1b7d4.web.app",
   "https://qr-ordering-system-1b7d4.firebaseapp.com",
   "https://aurora-lounge.vercel.app",
-  "http://localhost:3000",
-  "http://localhost:8080",
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const allow = origin && ALLOWED_ORIGINS.has(origin) ? origin : "https://qr-ordering-system-1b7d4.web.app";
-  return {
-    "Access-Control-Allow-Origin": allow,
+  const isLocal =
+    process.env.NODE_ENV !== "production" &&
+    Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     Vary: "Origin",
   };
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocal)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
 }
 
 export async function OPTIONS(req: Request) {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
-import { formatVND } from "@/lib/format";
+import { formatVND, normalizePhone } from "@/lib/format";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,8 +62,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Không tìm thấy mã ưu đãi này." }, { status: 404 });
     }
 
-    // SECURITY: Verify ownership BEFORE revealing voucher status/scope/expiry (prevents oracle)
-    if (v.owner_only === true && (v.target_uid || v.target_email || v.target_phone)) {
+    // SECURITY: Verify ownership BEFORE revealing voucher status/scope/expiry (fail-closed when owner_only === true)
+    if (v.owner_only === true) {
       const authHeader = req.headers.get("authorization") || "";
       const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
       if (!idToken) {
@@ -79,14 +79,15 @@ export async function POST(req: Request) {
         if (v.target_phone) {
           const uSnap = await db.collection("users").doc(decoded.uid).get();
           const rawLinked = uSnap.exists ? uSnap.data()?.linked_phone : "";
-          linkedPhone = String(rawLinked || "").replace(/\D/g, "");
+          linkedPhone = normalizePhone(String(rawLinked || ""));
         }
-        const targetPhoneNorm = String(v.target_phone || "").replace(/\D/g, "");
-        const matchUid = v.target_uid && decoded.uid === String(v.target_uid);
-        const matchEmail =
+        const targetPhoneNorm = normalizePhone(String(v.target_phone || ""));
+        const matchUid = Boolean(v.target_uid && decoded.uid === String(v.target_uid));
+        const matchEmail = Boolean(
           v.target_email &&
-          String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase();
-        const matchPhone = targetPhoneNorm && linkedPhone && targetPhoneNorm === linkedPhone;
+            String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase()
+        );
+        const matchPhone = Boolean(targetPhoneNorm && linkedPhone && targetPhoneNorm === linkedPhone);
         if (!matchUid && !matchEmail && !matchPhone) {
           return NextResponse.json(
             { error: "Mã ưu đãi này chỉ dành riêng cho tài khoản chính chủ đã nhận mã." },
@@ -157,7 +158,7 @@ export async function POST(req: Request) {
       ok: true,
       voucher: {
         id: docId,
-        code,
+        code: String(v.code || docId),
         type: vType,
         value: vVal,
         maxDiscount: maxD,

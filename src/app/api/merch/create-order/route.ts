@@ -47,48 +47,91 @@ function computeAuthoritativePrice(
   const vNorm = normKey(variant);
   let unitPrice = basePrice;
 
-  if (vNorm && vNorm !== "tiêu chuẩn") {
-    // 1. Exact combination matrix (variant_combos)
-    if (Array.isArray(pData.variant_combos) && pData.variant_combos.length > 0) {
-      const matchCombo = (pData.variant_combos as Array<Record<string, unknown>>).find(
-        (c) => normKey(c.key) === vNorm
-      );
-      if (matchCombo && Number(matchCombo.price) > 0) {
-        unitPrice = Number(matchCombo.price);
-      }
-    }
+  const hasCombos = Array.isArray(pData.variant_combos) && pData.variant_combos.length > 0;
+  const rawGroups = Array.isArray(pData.option_groups)
+    ? pData.option_groups
+    : Array.isArray(pData.optionGroups)
+    ? pData.optionGroups
+    : [];
+  const validGroups = (rawGroups as Array<Record<string, unknown>>).filter(
+    (g) => Array.isArray(g?.values) && g.values.length > 0
+  );
 
-    // 2. Flat variant_options / variantOptions
-    if (unitPrice === basePrice) {
-      const rawVarOpts = Array.isArray(pData.variant_options)
-        ? pData.variant_options
-        : Array.isArray(pData.variantOptions)
-        ? pData.variantOptions
-        : [];
-      const matchOpt = (rawVarOpts as Array<Record<string, unknown>>).find(
-        (o) => normKey(o.label) === vNorm
+  // 1. Exact combination matrix (variant_combos) — fail closed if missing/unmatched
+  if (hasCombos) {
+    if (!vNorm || vNorm === "tiêu chuẩn") {
+      throw Object.assign(
+        new Error(`Vui lòng chọn đầy đủ phân loại cho sản phẩm "${String(pData.name || prodId)}".`),
+        { status: 400 }
       );
-      if (matchOpt && Number(matchOpt.price) > 0) {
-        unitPrice = Number(matchOpt.price);
-      }
     }
-
-    // 3. Multi-group option_groups / optionGroups fallback
-    if (unitPrice === basePrice) {
-      const rawGroups = Array.isArray(pData.option_groups)
-        ? pData.option_groups
-        : Array.isArray(pData.optionGroups)
-        ? pData.optionGroups
-        : [];
-      const parts = vNorm.split("·").map((s) => s.trim()).filter(Boolean);
-      let foundGroupPrice = 0;
-      for (const g of rawGroups as Array<Record<string, unknown>>) {
-        if (!Array.isArray(g.values)) continue;
-        for (const v of g.values as Array<Record<string, unknown>>) {
-          const labelNorm = normKey(v.label);
-          if ((parts.includes(labelNorm) || labelNorm === vNorm) && Number(v.price) > foundGroupPrice) {
+    const matchCombo = (pData.variant_combos as Array<Record<string, unknown>>).find(
+      (c) => normKey(c.key) === vNorm
+    );
+    if (!matchCombo) {
+      throw Object.assign(
+        new Error(`Phân loại "${variant}" không hợp lệ cho sản phẩm "${String(pData.name || prodId)}".`),
+        { status: 400 }
+      );
+    }
+    unitPrice = Number(matchCombo.price) > 0 ? Number(matchCombo.price) : basePrice;
+  } else if (validGroups.length >= 2) {
+    // 2. Multi-group option_groups — require EVERY group to match
+    const parts = vNorm && vNorm !== "tiêu chuẩn"
+      ? vNorm.split("·").map((s) => s.trim()).filter(Boolean)
+      : [];
+    if (parts.length !== validGroups.length) {
+      throw Object.assign(
+        new Error(`Vui lòng chọn đầy đủ ${validGroups.length} nhóm phân loại cho sản phẩm "${String(pData.name || prodId)}".`),
+        { status: 400 }
+      );
+    }
+    let foundGroupPrice = 0;
+    const usedPartIdx = new Set<number>();
+    for (const g of validGroups) {
+      let matchedGroup = false;
+      for (const v of g.values as Array<Record<string, unknown>>) {
+        const labelNorm = normKey(v.label);
+        const idx = parts.findIndex((p, i) => !usedPartIdx.has(i) && p === labelNorm);
+        if (idx !== -1) {
+          usedPartIdx.add(idx);
+          matchedGroup = true;
+          if (Number(v.price) > foundGroupPrice) {
             foundGroupPrice = Number(v.price);
           }
+          break;
+        }
+      }
+      if (!matchedGroup) {
+        throw Object.assign(
+          new Error(`Phân loại "${variant}" không khớp cấu hình của "${String(pData.name || prodId)}".`),
+          { status: 400 }
+        );
+      }
+    }
+    if (foundGroupPrice > 0) {
+      unitPrice = foundGroupPrice;
+    }
+  } else if (vNorm && vNorm !== "tiêu chuẩn") {
+    // 3. Flat variant_options / variantOptions
+    const rawVarOpts = Array.isArray(pData.variant_options)
+      ? pData.variant_options
+      : Array.isArray(pData.variantOptions)
+      ? pData.variantOptions
+      : [];
+    const matchOpt = (rawVarOpts as Array<Record<string, unknown>>).find(
+      (o) => normKey(o.label) === vNorm
+    );
+    if (matchOpt && Number(matchOpt.price) > 0) {
+      unitPrice = Number(matchOpt.price);
+    }
+
+    // 4. Single-group option_groups fallback
+    if (unitPrice === basePrice && validGroups.length === 1) {
+      let foundGroupPrice = 0;
+      for (const v of validGroups[0].values as Array<Record<string, unknown>>) {
+        if (normKey(v.label) === vNorm && Number(v.price) > foundGroupPrice) {
+          foundGroupPrice = Number(v.price);
         }
       }
       if (foundGroupPrice > 0) {
@@ -97,7 +140,7 @@ function computeAuthoritativePrice(
     }
   }
 
-  // 4. Apply lowest active merch_sales price for this product & variant (if any)
+  // 5. Apply lowest active merch_sales price for this product & variant (if any)
   const prodSales = salesByProduct.get(prodId);
   if (prodSales) {
     const exactSale = prodSales.get(vNorm || "tiêu chuẩn");
@@ -408,13 +451,14 @@ export async function POST(req: Request) {
         if (validToMs > 0 && now > validToMs) {
           throw Object.assign(new Error("Mã voucher đã hết hạn."), { status: 400 });
         }
-        if (v.owner_only === true && (v.target_uid || v.target_email || v.target_phone)) {
+        if (v.owner_only === true) {
+          const hasTarget = Boolean(v.target_uid || v.target_email || v.target_phone);
           const matchUid = v.target_uid && decoded.uid === String(v.target_uid);
           const matchEmail =
             v.target_email && String(decoded.email || "").toLowerCase() === String(v.target_email).toLowerCase();
           const matchPhone =
             v.target_phone && linkedPhone && normalizePhone(String(v.target_phone)) === linkedPhone;
-          if (!matchUid && !matchEmail && !matchPhone) {
+          if (!hasTarget || (!matchUid && !matchEmail && !matchPhone)) {
             throw Object.assign(new Error("Mã voucher này chỉ dành cho tài khoản chính chủ."), { status: 403 });
           }
         }

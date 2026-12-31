@@ -32,10 +32,15 @@ export async function POST(req: Request) {
     }
 
     const year = Number(birthday.slice(0, 4));
+    const month = Number(birthday.slice(5, 7));
+    const day = Number(birthday.slice(8, 10));
     const nowYear = new Date().getFullYear();
-    const bDate = new Date(`${birthday}T00:00:00`);
+    const bDate = new Date(Date.UTC(year, month - 1, day));
     if (
       Number.isNaN(bDate.getTime()) ||
+      bDate.getUTCFullYear() !== year ||
+      bDate.getUTCMonth() + 1 !== month ||
+      bDate.getUTCDate() !== day ||
       year < 1920 ||
       year > nowYear ||
       bDate.getTime() > Date.now()
@@ -47,61 +52,75 @@ export async function POST(req: Request) {
     }
 
     const userRef = db.collection("users").doc(decoded.uid);
-    const snap = await userRef.get();
-    const uData = snap.exists ? snap.data() || {} : {};
+    const txRes = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const uData = snap.exists ? snap.data() || {} : {};
 
-    // Ngày sinh chỉ cho phép lưu 1 lần duy nhất — không cho khách tự sửa
-    if (typeof uData.birthday === "string" && uData.birthday.trim().length > 0) {
+      // Ngày sinh chỉ cho phép lưu 1 lần duy nhất — không cho khách tự sửa
+      if (typeof uData.birthday === "string" && uData.birthday.trim().length > 0) {
+        return { locked: true as const };
+      }
+
+      const linkedPhone =
+        typeof uData.linked_phone === "string" ? normalizePhone(uData.linked_phone) : "";
+      let custRef: FirebaseFirestore.DocumentReference | null = null;
+      let cSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (linkedPhone) {
+        custRef = db.collection("customers").doc(linkedPhone);
+        cSnap = await tx.get(custRef);
+      }
+
+      tx.set(
+        userRef,
+        {
+          birthday,
+          birthday_locked: true,
+          profile_completed_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      // Đồng bộ đầy đủ sang customers/{linked_phone} nếu đã có SĐT liên kết
+      if (linkedPhone && custRef && cSnap) {
+        const cData = cSnap.exists ? cSnap.data() || {} : {};
+        const emailStr = String(decoded.email || uData.email || "").toLowerCase();
+        const emailPrefix = emailStr.includes("@") ? emailStr.split("@")[0] : "";
+        const authName = String(decoded.name || "").trim();
+        const docName = String(uData.displayName || "").trim();
+        const bestName =
+          authName && authName.toLowerCase() !== emailPrefix
+            ? authName
+            : docName && docName.toLowerCase() !== emailPrefix
+            ? docName
+            : authName || docName || emailStr || "Khách hàng";
+        tx.set(
+          custRef,
+          {
+            name: cData.name || bestName,
+            phone: linkedPhone,
+            linked_uid: decoded.uid,
+            linked_email: emailStr,
+            birthday,
+            points: typeof cData.points === "number" ? cData.points : 0,
+            total_spend: typeof cData.total_spend === "number" ? cData.total_spend : 0,
+            tier: cData.tier || "member",
+            created_at: cData.created_at || FieldValue.serverTimestamp(),
+            updated_at: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      return { locked: false as const };
+    });
+
+    if (txRes.locked) {
       return NextResponse.json(
         {
           error:
             "Ngày sinh đã được lưu và không thể tự sửa. Vui lòng ra quầy Aurora để nhân viên hỗ trợ.",
         },
         { status: 403 }
-      );
-    }
-
-    await userRef.set(
-      {
-        birthday,
-        birthday_locked: true,
-        profile_completed_at: FieldValue.serverTimestamp(),
-        updated_at: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
-
-    // Đồng bộ đầy đủ sang customers/{linked_phone} nếu đã có SĐT liên kết (không tạo doc rỗng chỉ có birthday)
-    const linkedPhone =
-      typeof uData.linked_phone === "string" ? normalizePhone(uData.linked_phone) : "";
-    if (linkedPhone) {
-      const custRef = db.collection("customers").doc(linkedPhone);
-      const cSnap = await custRef.get();
-      const cData = cSnap.exists ? cSnap.data() || {} : {};
-      const emailStr = String(decoded.email || uData.email || "").toLowerCase();
-      const emailPrefix = emailStr.includes("@") ? emailStr.split("@")[0] : "";
-      const authName = String(decoded.name || "").trim();
-      const docName = String(uData.displayName || "").trim();
-      const bestName =
-        authName && authName.toLowerCase() !== emailPrefix
-          ? authName
-          : docName && docName.toLowerCase() !== emailPrefix
-          ? docName
-          : authName || docName || emailStr || "Khách hàng";
-      await custRef.set(
-        {
-          name: cData.name || bestName,
-          phone: linkedPhone,
-          linked_uid: decoded.uid,
-          linked_email: emailStr,
-          birthday,
-          points: typeof cData.points === "number" ? cData.points : 0,
-          total_spend: typeof cData.total_spend === "number" ? cData.total_spend : 0,
-          tier: cData.tier || "member",
-          created_at: cData.created_at || FieldValue.serverTimestamp(),
-          updated_at: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
       );
     }
 

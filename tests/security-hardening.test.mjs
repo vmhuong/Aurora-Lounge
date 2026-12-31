@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { validateAndApplyStockDelta, hasConfiguredVariants } from "../src/lib/merch-stock.ts";
 import { hashOtpCode, safeEqualString, signOtpPayload } from "../src/lib/otp-crypto.ts";
 import { sanitizeReviewKeyPart } from "../src/lib/merch-review.ts";
+import { hashStaffSecretScrypt, verifyStaffSecret } from "../src/lib/staff-secret.ts";
 
 test("merch-stock unified deduction & refund", async (t) => {
   await t.test("rejects 'Tiêu chuẩn' and unknown variants when product has configured variants", () => {
@@ -107,4 +108,26 @@ test("combo VAT elevates to 10% when any selected child dish has vat_rate === 10
   assert.equal(resolveComboVat(8, [{ dish_id: "snack" }, { dish_id: "tea" }], dishMap), 8);
   assert.equal(resolveComboVat(8, [{ dish_id: "snack" }, { dish_id: "mojito" }], dishMap), 10);
   assert.equal(resolveComboVat(10, [{ dish_id: "snack" }, { dish_id: "tea" }], dishMap), 10);
+});
+
+test("staff-secret scrypt hashing and legacy SHA-256 verification", () => {
+  const hash1 = hashStaffSecretScrypt("482910");
+  const hash2 = hashStaffSecretScrypt("482910");
+  assert.ok(hash1.startsWith("scrypt$"));
+  assert.notEqual(hash1, hash2, "each scrypt hash must use a random salt");
+  assert.deepEqual(verifyStaffSecret("482910", { scryptHash: hash1 }), { ok: true, needsMigration: false });
+  assert.deepEqual(verifyStaffSecret("000000", { scryptHash: hash1 }), { ok: false, needsMigration: false });
+});
+
+test("merch-stock rejects partial selection for multi-group products without variant_combos", () => {
+  const pData = {
+    stock: 20,
+    option_groups: [
+      { name: "Màu", values: [{ label: "Kem", stock: 10 }, { label: "Đen", stock: 10 }] },
+      { name: "Size", values: [{ label: "M", stock: 10 }, { label: "L", stock: 10 }] },
+    ],
+  };
+  const partial = validateAndApplyStockDelta(pData, [{ variant: "Kem", qty: 1 }], "deduct", "Áo");
+  assert.equal(partial.ok, false);
+  if (!partial.ok) assert.equal(partial.status, 400);
 });

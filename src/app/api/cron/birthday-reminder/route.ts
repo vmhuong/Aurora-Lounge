@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { formatVND } from "@/lib/format";
+import { safeEqualString } from "@/lib/otp-crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
   const authHeader = req.headers.get("authorization") || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   const cronSecret = process.env.CRON_SECRET?.trim();
-  if (!cronSecret || token !== cronSecret) {
+  if (!cronSecret || !token || !safeEqualString(token, cronSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

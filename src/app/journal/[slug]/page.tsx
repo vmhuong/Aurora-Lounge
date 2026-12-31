@@ -131,7 +131,7 @@ export default async function JournalDetailPage({
     <article className="max-w-[1360px] mx-auto px-6 md:px-10 pt-28 pb-20 space-y-10">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">

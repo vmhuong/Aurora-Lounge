@@ -69,9 +69,20 @@ async function runExpirePendingOrders() {
         if (freshOrder.status !== "pending_payment") return false;
 
         // Read voucher, product, user & customer docs BEFORE any writes inside the transaction (Firestore requirement)
-        const usedVoucherCode = String(freshOrder.voucher_code || "").trim().toUpperCase();
-        const vRef = usedVoucherCode ? db.collection("voucher_codes").doc(usedVoucherCode) : null;
-        const vSnap = vRef ? await tx.get(vRef) : null;
+        // Preserve exact casing for legacy mixed-case auto-ID voucher docs, fallback to uppercase
+        const rawVoucherCode = String(freshOrder.voucher_code || "").trim();
+        let vRef: FirebaseFirestore.DocumentReference | null = rawVoucherCode
+          ? db.collection("voucher_codes").doc(rawVoucherCode)
+          : null;
+        let vSnap = vRef ? await tx.get(vRef) : null;
+        if (rawVoucherCode && (!vSnap || !vSnap.exists) && rawVoucherCode.toUpperCase() !== rawVoucherCode) {
+          const upperRef = db.collection("voucher_codes").doc(rawVoucherCode.toUpperCase());
+          const upperSnap = await tx.get(upperRef);
+          if (upperSnap.exists) {
+            vRef = upperRef;
+            vSnap = upperSnap;
+          }
+        }
 
         const ptsUsed = Math.max(0, Number(freshOrder.points_used) || 0);
         const shouldRefundPoints =

@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     const transferType = String(tx?.transferType || "in").toLowerCase();
     const accountNumber = String(tx?.accountNumber || tx?.account_number || "").replace(/\s+/g, "");
 
-    if (transferType !== "in" || transferAmount <= 0) {
+    if (transferType !== "in" || !Number.isFinite(transferAmount) || transferAmount <= 0) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
@@ -65,8 +65,9 @@ export async function POST(req: Request) {
     try {
       const paySettingsSnap = await adminDb.collection("settings").doc("payment").get();
       if (paySettingsSnap.exists) {
+        const ps = paySettingsSnap.data() || {};
         const expectedAcc = String(
-          paySettingsSnap.data()?.account_number || paySettingsSnap.data()?.accountNo || ""
+          ps.sepay_account || ps.account_number || ps.accountNo || ""
         ).replace(/\s+/g, "");
         if (expectedAcc && accountNumber && expectedAcc !== accountNumber) {
           console.warn("sepay-webhook: account mismatch", { expectedAcc, accountNumber });

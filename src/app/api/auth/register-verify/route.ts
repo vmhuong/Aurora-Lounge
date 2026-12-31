@@ -61,7 +61,8 @@ export async function POST(req: Request) {
     const redis = getRedis();
     if (redis) {
       const key = `reg_otp:${parsed.nonce}`;
-      const raw = await redis.get<string | { sig: string; attempts: number }>(key);
+      const attemptKey = `reg_otp:att:${parsed.nonce}`;
+      const raw = await redis.get<string | { sig: string; attempts?: number }>(key);
       if (!raw) {
         return NextResponse.json(
           { error: "Mã OTP đã được sử dụng hoặc hết hạn. Vui lòng gửi lại mã mới." },
@@ -71,28 +72,27 @@ export async function POST(req: Request) {
       const record =
         typeof raw === "string"
           ? raw.startsWith("{")
-            ? (JSON.parse(raw) as { sig: string; attempts: number })
+            ? (JSON.parse(raw) as { sig: string; attempts?: number })
             : { sig: raw, attempts: 0 }
           : raw;
-      if (Number(record.attempts || 0) >= 5) {
-        await redis.del(key);
-        return NextResponse.json(
-          { error: "Bạn nhập sai OTP quá 5 lần. Vui lòng yêu cầu mã mới." },
-          { status: 429 }
-        );
-      }
       if (!sigMatches || !safeEqualString(String(record.sig || ""), expectedSig)) {
-        await redis.set(
-          key,
-          JSON.stringify({ sig: record.sig, attempts: Number(record.attempts || 0) + 1 }),
-          { ex: 600 }
-        );
+        const attempts = await redis.incr(attemptKey);
+        if (attempts === 1) {
+          await redis.expire(attemptKey, 600);
+        }
+        if (attempts >= 5) {
+          await Promise.all([redis.del(key), redis.del(attemptKey)]);
+          return NextResponse.json(
+            { error: "Bạn nhập sai OTP quá 5 lần. Vui lòng yêu cầu mã mới." },
+            { status: 429 }
+          );
+        }
         return NextResponse.json(
           { error: "Mã OTP không chính xác. Vui lòng kiểm tra lại." },
           { status: 400 }
         );
       }
-      await redis.del(key);
+      await Promise.all([redis.del(key), redis.del(attemptKey)]);
     } else {
       const docRef = adminDb.collection("register_otps").doc(parsed.nonce);
       const txResult = await adminDb.runTransaction(async (tx) => {

@@ -1,13 +1,10 @@
-import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
-import { safeEqualString } from "@/lib/otp-crypto";
+import { getAndVerifyStaffSecret } from "@/lib/staff-secret";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const PIN_SALT = "AURORA_PIN_SALT_2026_";
 
 const ALLOWED_ORIGINS = new Set([
   "https://qr-ordering-system-1b7d4.web.app",
@@ -15,9 +12,13 @@ const ALLOWED_ORIGINS = new Set([
   "https://aurora-lounge.vercel.app",
 ]);
 
+function isAllowedLocalOrigin(origin: string | null): boolean {
+  if (process.env.NODE_ENV === "production") return false;
+  return Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+}
+
 function getCorsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
-  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || isLocal;
+  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || isAllowedLocalOrigin(origin);
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -27,6 +28,51 @@ function getCorsHeaders(origin: string | null): Record<string, string> {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
+}
+
+function isWebAdminOrigin(origin: string | null): boolean {
+  if (!origin) return false;
+  return ALLOWED_ORIGINS.has(origin) || isAllowedLocalOrigin(origin);
+}
+
+function buildRoleClaims(rawRole: string, platform: string, username: string, name: string) {
+  const r = rawRole.trim().toLowerCase();
+  const isAdmin = ["admin", "owner", "superadmin", "quản trị viên", "quan tri vien"].includes(r);
+  const isManager = isAdmin || ["manager", "quanly", "quan_ly", "quản lý"].includes(r);
+  const isCashier = isManager || ["cashier", "thungan", "thu ngân"].includes(r);
+  const isKitchen = ["kitchen", "bep", "bếp"].includes(r);
+  const isWaiter = ["waiter", "phucvu", "phục vụ"].includes(r);
+  const isCustomerKiosk = ["customer", "kiosk", "customer_kiosk"].includes(r);
+
+  const canonicalRole = isAdmin
+    ? "admin"
+    : isManager
+    ? "manager"
+    : isCashier
+    ? "cashier"
+    : isKitchen
+    ? "kitchen"
+    : isWaiter
+    ? "waiter"
+    : isCustomerKiosk
+    ? "customer"
+    : r || "waiter";
+
+  return {
+    canonicalRole,
+    claims: {
+      role: canonicalRole,
+      admin: isAdmin,
+      manager: isManager,
+      cashier: isCashier,
+      kitchen: isKitchen,
+      waiter: isWaiter,
+      staff: !isCustomerKiosk,
+      username,
+      name,
+      platform: String(platform || "web").toLowerCase(),
+    },
+  };
 }
 
 // Lightweight in-memory brute-force guard (10 failed attempts per 5 minutes per IP/username)
@@ -60,13 +106,6 @@ function clearRateLimit(key: string) {
   loginAttempts.delete(key);
 }
 
-function hashStaffPin(pin: string): string {
-  return crypto
-    .createHash("sha256")
-    .update(PIN_SALT + String(pin || "").trim())
-    .digest("hex");
-}
-
 export async function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: getCorsHeaders(req.headers.get("origin")) });
 }
@@ -75,42 +114,28 @@ const OWNER_ADMIN_EMAILS = new Set(["vmhuong05@gmail.com"]);
 
 export async function POST(req: Request) {
   const origin = req.headers.get("origin");
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
   const CORS_HEADERS = getCorsHeaders(origin);
-  if (origin && !ALLOWED_ORIGINS.has(origin) && !isLocal) {
+  if (origin && !ALLOWED_ORIGINS.has(origin) && !isAllowedLocalOrigin(origin)) {
     return NextResponse.json({ error: "Origin không được phép." }, { status: 403, headers: CORS_HEADERS });
   }
-  const clientIp =
-    (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown";
+  const clientIp = getClientIp(req);
   try {
     const body = await req.json();
     const idToken = typeof body?.idToken === "string" ? body.idToken.trim() : "";
     const inputId = String(body?.username || body?.email || "").trim().toLowerCase();
     const pass = String(body?.password || body?.pin || "").trim();
-    const platformReq = String(body?.platform || "web").toLowerCase();
+    const requestIsWeb = isWebAdminOrigin(origin) || String(body?.platform || "").toLowerCase() === "web";
     const rateKey = `${clientIp}:${inputId || "token"}`;
-    const redisLimiter = getRateLimiter("staff-login", 10, "5 m");
-    if (redisLimiter) {
-      const { success } = await redisLimiter.limit(rateKey);
+
+    // Primary per-IP rate limit (does not lock out other users' accounts)
+    const ipLimiter = getRateLimiter("staff-login-ip", 20, "5 m");
+    if (ipLimiter) {
+      const { success } = await ipLimiter.limit(clientIp);
       if (!success) {
         return NextResponse.json(
           { error: "Bạn đã thử quá nhiều lần. Vui lòng đợi 5 phút rồi thử lại." },
           { status: 429, headers: CORS_HEADERS }
         );
-      }
-    }
-    if (inputId) {
-      const acctLimiter = getRateLimiter("staff-login-acct", 10, "15 m");
-      if (acctLimiter) {
-        const { success } = await acctLimiter.limit(inputId);
-        if (!success) {
-          return NextResponse.json(
-            { error: "Tài khoản tạm khóa đăng nhập 15 phút do thử sai nhiều lần." },
-            { status: 429, headers: CORS_HEADERS }
-          );
-        }
       }
     }
     if (!checkRateLimit(rateKey)) {
@@ -120,6 +145,16 @@ export async function POST(req: Request) {
       );
     }
 
+    const recordFailure = async (acctKey?: string) => {
+      recordFailedAttempt(rateKey);
+      if (acctKey) {
+        const failLimiter = getRateLimiter("staff-login-fail", 10, "15 m");
+        if (failLimiter) {
+          await failLimiter.limit(`${clientIp}:${acctKey}`).catch(() => {});
+        }
+      }
+    };
+
     // Branch A: Exchange a valid Firebase Email/Password ID Token for Staff/Admin Custom Claims
     if (idToken) {
       const { adminAuth, adminDb } = await getAdminServices();
@@ -127,14 +162,14 @@ export async function POST(req: Request) {
       try {
         decoded = await adminAuth.verifyIdToken(idToken);
       } catch {
-        recordFailedAttempt(rateKey);
+        await recordFailure();
         return NextResponse.json(
           { error: "Phiên đăng nhập Firebase không hợp lệ hoặc đã hết hạn." },
           { status: 401, headers: CORS_HEADERS }
         );
       }
       if (decoded.email_verified !== true) {
-        recordFailedAttempt(rateKey);
+        await recordFailure(decoded.email);
         return NextResponse.json(
           { error: "Email nhân viên chưa được xác minh. Vui lòng xác minh email trước khi đăng nhập quản trị." },
           { status: 403, headers: CORS_HEADERS }
@@ -155,7 +190,6 @@ export async function POST(req: Request) {
       let matchedStatus = "active";
       let matchedActive = true;
 
-      // Fast targeted lookup in 'staff' and 'admins' in parallel (instead of full collection scans)
       const [staffByEmailSnap, adminsByEmailSnap] = await Promise.all([
         adminDb.collection("staff").where("email", "==", email).limit(1).get(),
         adminDb.collection("admins").where("email", "==", email).limit(1).get(),
@@ -165,9 +199,9 @@ export async function POST(req: Request) {
         const docSnap = staffByEmailSnap.docs[0];
         const s = docSnap.data() || {};
         matchedId = docSnap.id;
-        matchedRole = String(s.role || "staff").trim().toLowerCase();
+        matchedRole = String(s.role || "waiter").trim().toLowerCase();
         matchedName = String(s.name || s.username || matchedName);
-        matchedPlatform = String(s.platform || "web");
+        matchedPlatform = String(s.platform || "web").toLowerCase();
         matchedStatus = String(s.status || "active").trim().toLowerCase();
         matchedActive = s.active !== false;
       } else if (!adminsByEmailSnap.empty) {
@@ -184,7 +218,7 @@ export async function POST(req: Request) {
       }
 
       if (!matchedRole) {
-        recordFailedAttempt(rateKey);
+        await recordFailure(email);
         return NextResponse.json(
           { error: "Email này không có quyền truy cập trang quản trị." },
           { status: 403, headers: CORS_HEADERS }
@@ -203,17 +237,15 @@ export async function POST(req: Request) {
         );
       }
 
-      const isAdminClaim = ["admin", "owner", "superadmin", "quản trị viên", "quan tri vien"].includes(matchedRole);
-      const isManagerClaim = ["manager", "quanly", "quan_ly", "quản lý"].includes(matchedRole);
-      const customToken = await adminAuth.createCustomToken(decoded.uid, {
-        role: isAdminClaim ? "admin" : isManagerClaim ? "manager" : matchedRole,
-        admin: isAdminClaim,
-        manager: isManagerClaim,
-        staff: true,
-        username: email,
-        name: matchedName,
-        platform: matchedPlatform,
-      });
+      if (requestIsWeb && matchedPlatform === "app") {
+        return NextResponse.json(
+          { error: "Tài khoản này chỉ dành cho App Android." },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+
+      const { canonicalRole, claims } = buildRoleClaims(matchedRole, matchedPlatform, email, matchedName);
+      const customToken = await adminAuth.createCustomToken(decoded.uid, claims);
 
       return NextResponse.json(
         {
@@ -224,7 +256,7 @@ export async function POST(req: Request) {
             email,
             username: email,
             name: matchedName,
-            role: isAdminClaim ? "admin" : isManagerClaim ? "manager" : matchedRole,
+            role: canonicalRole,
             platform: matchedPlatform,
           },
         },
@@ -241,7 +273,6 @@ export async function POST(req: Request) {
     }
 
     const { adminAuth, adminDb } = await getAdminServices();
-    const inputHash = hashStaffPin(pass);
 
     const [byUserSnap, byEmailSnap] = await Promise.all([
       adminDb.collection("staff").where("username", "==", inputId).limit(5).get(),
@@ -250,20 +281,19 @@ export async function POST(req: Request) {
         : Promise.resolve(null),
     ]);
 
-    const candidateDocs = [
-      ...byUserSnap.docs,
-      ...(byEmailSnap ? byEmailSnap.docs : []),
-    ];
+    const seenIds = new Set<string>();
+    const candidateDocs = [...byUserSnap.docs, ...(byEmailSnap ? byEmailSnap.docs : [])].filter((d) => {
+      if (seenIds.has(d.id)) return false;
+      seenIds.add(d.id);
+      return true;
+    });
 
     let matchedId = "";
     let matchedData: FirebaseFirestore.DocumentData | null = null;
     for (const docSnap of candidateDocs) {
       const s = docSnap.data() || {};
-      const matchHash = Boolean(s.pin_hash && safeEqualString(String(s.pin_hash), inputHash));
-      const matchPlain =
-        (s.pin !== undefined && s.pin !== null && String(s.pin) !== "" && safeEqualString(String(s.pin), pass)) ||
-        (s.password !== undefined && s.password !== null && String(s.password) !== "" && safeEqualString(String(s.password), pass));
-      if (matchHash || matchPlain) {
+      const ok = await getAndVerifyStaffSecret(adminDb, docSnap.id, s, pass);
+      if (ok) {
         matchedId = docSnap.id;
         matchedData = s;
         break;
@@ -271,7 +301,7 @@ export async function POST(req: Request) {
     }
 
     if (!matchedData) {
-      recordFailedAttempt(rateKey);
+      await recordFailure(inputId);
       return NextResponse.json(
         { error: "Sai tài khoản hoặc mật khẩu." },
         { status: 401, headers: CORS_HEADERS }
@@ -295,27 +325,24 @@ export async function POST(req: Request) {
       );
     }
 
-    if (platformReq === "web" && s.platform === "app") {
+    const staffPlatform = String(s.platform || "web").toLowerCase();
+    if (requestIsWeb && staffPlatform === "app") {
       return NextResponse.json(
         { error: "Tài khoản này chỉ dành cho App Android." },
         { status: 403, headers: CORS_HEADERS }
       );
     }
 
-    const rawRole = String(s.role || "staff").trim().toLowerCase();
-    const isAdminClaim = ["admin", "owner", "superadmin", "quản trị viên", "quan tri vien"].includes(rawRole);
-    const isManagerClaim = ["manager", "quanly", "quan_ly", "quản lý"].includes(rawRole);
+    const rawRole = String(s.role || "waiter").trim().toLowerCase();
+    const { canonicalRole, claims } = buildRoleClaims(
+      rawRole,
+      staffPlatform,
+      String(s.username || inputId),
+      String(s.name || s.username || "Nhân viên")
+    );
 
     const uid = `staff_${staffId}`;
-    const customToken = await adminAuth.createCustomToken(uid, {
-      role: isAdminClaim ? "admin" : isManagerClaim ? "manager" : rawRole,
-      admin: isAdminClaim,
-      manager: isManagerClaim,
-      staff: true,
-      username: String(s.username || inputId),
-      name: String(s.name || s.username || "Nhân viên"),
-      platform: String(s.platform || "web"),
-    });
+    const customToken = await adminAuth.createCustomToken(uid, claims);
 
     return NextResponse.json(
       {
@@ -325,8 +352,8 @@ export async function POST(req: Request) {
           id: staffId,
           username: String(s.username || inputId),
           name: String(s.name || s.username || "Nhân viên"),
-          role: rawRole,
-          platform: String(s.platform || "web"),
+          role: canonicalRole,
+          platform: staffPlatform,
         },
       },
       { headers: CORS_HEADERS }

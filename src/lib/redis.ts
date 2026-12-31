@@ -15,19 +15,61 @@ export function getRedis(): Redis | null {
   return cachedRedis;
 }
 
+export interface SimpleRateLimiter {
+  limit(identifier: string): Promise<{ success: boolean }>;
+}
+
 const limiterCache = new Map<string, Ratelimit>();
+const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function windowToMs(window: `${number} ${"s" | "m" | "h" | "d"}`): number {
+  const [nStr, unit] = window.split(" ");
+  const n = Math.max(1, Number(nStr) || 1);
+  if (unit === "s") return n * 1000;
+  if (unit === "m") return n * 60 * 1000;
+  if (unit === "h") return n * 60 * 60 * 1000;
+  return n * 24 * 60 * 60 * 1000;
+}
+
+function createMemoryLimiter(
+  prefix: string,
+  maxRequests: number,
+  window: `${number} ${"s" | "m" | "h" | "d"}`
+): SimpleRateLimiter {
+  const ttlMs = windowToMs(window);
+  return {
+    async limit(identifier: string) {
+      const now = Date.now();
+      const k = `${prefix}:${identifier}`;
+      const cur = memoryBuckets.get(k);
+      if (!cur || now > cur.resetAt) {
+        memoryBuckets.set(k, { count: 1, resetAt: now + ttlMs });
+        if (memoryBuckets.size > 2000) {
+          for (const [mk, mv] of memoryBuckets.entries()) {
+            if (now > mv.resetAt) memoryBuckets.delete(mk);
+          }
+        }
+        return { success: true };
+      }
+      cur.count += 1;
+      return { success: cur.count <= maxRequests };
+    },
+  };
+}
 
 /**
- * Sliding-window rate limiter backed by Upstash Redis.
- * Returns null if Redis env vars are not configured yet.
+ * Sliding-window rate limiter backed by Upstash Redis, with an in-memory
+ * fallback limiter when Redis env vars are not configured (never fails open).
  */
 export function getRateLimiter(
   prefix: string,
   maxRequests: number,
   window: `${number} ${"s" | "m" | "h" | "d"}`
-): Ratelimit | null {
+): SimpleRateLimiter {
   const redis = getRedis();
-  if (!redis) return null;
+  if (!redis) {
+    return createMemoryLimiter(prefix, maxRequests, window);
+  }
   const key = `${prefix}:${maxRequests}:${window}`;
   const existing = limiterCache.get(key);
   if (existing) return existing;
@@ -54,9 +96,6 @@ export function getClientIp(req: Request): string {
 
 /**
  * Atomic idempotency guard using Redis SET NX EX.
- * Returns true if this is the FIRST time the key is seen (safe to process),
- * or false if it was already processed within ttlSeconds.
- * Always returns true if Redis is not configured.
  */
 export async function claimIdempotencyKey(
   key: string,

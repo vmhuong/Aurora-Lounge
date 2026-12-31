@@ -5,6 +5,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { formatVND, normalizePhone } from "@/lib/format";
 import { escapeHtml } from "@/lib/merch-loyalty";
+import { safeEqualString } from "@/lib/otp-crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const isLocal =
+    process.env.NODE_ENV !== "production" &&
+    Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -77,7 +80,7 @@ async function isAuthorized(req: Request): Promise<{ ok: boolean; actor: string 
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
   const cronSecret = process.env.CRON_SECRET?.trim();
-  if (cronSecret && token && token === cronSecret) {
+  if (cronSecret && token && safeEqualString(token, cronSecret)) {
     return { ok: true, actor: "cron" };
   }
   if (token) {
@@ -304,8 +307,30 @@ async function handleBirthdayRun(req: Request) {
     }
 
     const code = generateCode("HPBD");
-    try {
-      await db.collection("voucher_codes").doc(code).set({
+    const logRef = db.collection("crm_send_logs").doc(logId);
+    const voucherRef = db.collection("voucher_codes").doc(code);
+    // Atomically reserve send lock & create voucher (prevents duplicate issuance on concurrent cron + manual trigger)
+    const claimed = await db.runTransaction(async (tx) => {
+      const lSnap = await tx.get(logRef);
+      if (lSnap.exists && lSnap.data()?.status !== "failed") {
+        return false;
+      }
+      tx.set(logRef, {
+        type: "birthday_auto",
+        month_key: vn.nextMonthKey,
+        recipient_uid: docSnap.id,
+        recipient_name: name,
+        recipient_email: email,
+        recipient_phone: linkedPhone,
+        tier: tier.label,
+        voucher_code: code,
+        amount,
+        message: defaultMessage,
+        status: "sending",
+        sent_by: authResult.actor,
+        sent_at: FieldValue.serverTimestamp(),
+      });
+      tx.set(voucherRef, {
         code,
         campaign_id: `birthday_${vn.nextMonthKey}`,
         campaign_name: `Sinh nhật ${vn.nextMonthLabel}`,
@@ -324,7 +349,15 @@ async function handleBirthdayRun(req: Request) {
         status: "available",
         created_at: FieldValue.serverTimestamp(),
       });
+      return true;
+    });
+    if (!claimed) {
+      skippedCount++;
+      recipients.push({ uid: docSnap.id, name, email, birthday: bd, status: "already_sent" });
+      continue;
+    }
 
+    try {
       const html = buildBirthdayHtml({
         name,
         tierLabel: tier.label,
@@ -336,40 +369,30 @@ async function handleBirthdayRun(req: Request) {
       });
       await sendEmail(email, subject, html);
 
-      await db.collection("crm_send_logs").doc(logId).set({
-        type: "birthday_auto",
-        month_key: vn.nextMonthKey,
-        recipient_uid: docSnap.id,
-        recipient_name: name,
-        recipient_email: email,
-        recipient_phone: linkedPhone,
-        tier: tier.label,
-        voucher_code: code,
-        amount,
-        message: defaultMessage,
-        status: "sent",
-        sent_by: authResult.actor,
-        sent_at: FieldValue.serverTimestamp(),
-      });
-
+      await logRef.update({ status: "sent", sent_at: FieldValue.serverTimestamp() });
       sentCount++;
       recipients.push({ uid: docSnap.id, name, email, tier: tier.label, amount, voucher_code: code, status: "sent" });
     } catch (err) {
       failedCount++;
       const errMsg = err instanceof Error ? err.message : String(err);
-      await db.collection("crm_send_logs").doc(logId).set({
-        type: "birthday_auto",
-        month_key: vn.nextMonthKey,
-        recipient_uid: docSnap.id,
-        recipient_name: name,
-        recipient_email: email,
-        voucher_code: code,
-        amount,
-        status: "failed",
-        error: errMsg.slice(0, 200),
-        sent_by: authResult.actor,
-        sent_at: FieldValue.serverTimestamp(),
-      });
+      // Void orphaned voucher so failed SMTP never leaves an unemailed live code
+      await voucherRef.update({ status: "disabled", disabled_reason: "smtp_failed" }).catch(() => {});
+      await logRef.set(
+        {
+          type: "birthday_auto",
+          month_key: vn.nextMonthKey,
+          recipient_uid: docSnap.id,
+          recipient_name: name,
+          recipient_email: email,
+          voucher_code: code,
+          amount,
+          status: "failed",
+          error: errMsg.slice(0, 200),
+          sent_by: authResult.actor,
+          sent_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
       recipients.push({ uid: docSnap.id, name, email, status: "failed", error: errMsg });
     }
   }

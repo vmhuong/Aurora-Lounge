@@ -81,7 +81,7 @@ export default async function ProductDetailPage({
     <section className="max-w-[1360px] mx-auto px-6 md:px-10 pt-28 pb-16">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd).replace(/</g, "\\u003c") }}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-8 text-xs">

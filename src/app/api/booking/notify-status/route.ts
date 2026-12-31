@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { escapeHtml, sendAuroraMail, wrapAuroraEmailHtml } from "@/lib/mailer";
+import { getRateLimiter } from "@/lib/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const isLocal =
+    process.env.NODE_ENV !== "production" &&
+    Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -50,6 +53,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Không có quyền." }, { status: 403, headers });
     }
 
+    const limiter = getRateLimiter("booking-notify-status", 30, "1 m");
+    const rl = await limiter.limit(decoded.uid);
+    if (!rl.success) {
+      return NextResponse.json({ error: "Thao tác quá nhanh, vui lòng thử lại sau." }, { status: 429, headers });
+    }
+
     const body = await req.json();
     const bookingId = String(body?.bookingId || "").trim();
     const status = String(body?.status || "").trim();
@@ -62,6 +71,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Không tìm thấy lịch đặt bàn." }, { status: 404, headers });
     }
     const bk = bkSnap.data() || {};
+    if (String(bk.status || "").trim() !== status) {
+      return NextResponse.json(
+        { error: "Trạng thái đặt bàn trong hệ thống chưa khớp với yêu cầu gửi mail." },
+        { status: 409, headers }
+      );
+    }
 
     let email = String(bk.customer_email || "").trim().toLowerCase();
     if (!email && bk.user_uid) {

@@ -54,31 +54,7 @@ export async function GET(req: Request) {
 
     const userSnap = await db.collection("users").doc(decoded.uid).get();
     const uData = userSnap.exists ? userSnap.data() || {} : {};
-    let linkedPhone = normalizePhone(uData.linked_phone);
-
-    // Fallback for legacy accounts linked via phone_link_requests or customers.linked_uid
-    if (!linkedPhone) {
-      const approvedSnap = await db
-        .collection("phone_link_requests")
-        .where("uid", "==", decoded.uid)
-        .where("status", "==", "approved")
-        .limit(1)
-        .get();
-      if (!approvedSnap.empty) {
-        linkedPhone = normalizePhone(approvedSnap.docs[0].data()?.phone);
-      }
-    }
-    if (!linkedPhone) {
-      const byUidSnap = await db
-        .collection("customers")
-        .where("linked_uid", "==", decoded.uid)
-        .limit(1)
-        .get();
-      if (!byUidSnap.empty) {
-        const c = byUidSnap.docs[0].data() || {};
-        linkedPhone = normalizePhone(c.phone || byUidSnap.docs[0].id);
-      }
-    }
+    const linkedPhone = normalizePhone(uData.linked_phone);
 
     if (!linkedPhone) {
       return NextResponse.json({
@@ -89,11 +65,6 @@ export async function GET(req: Request) {
         tier: getTierFromSpend(0),
         history: [],
       });
-    }
-
-    // Backfill users/{uid}.linked_phone cleanly if missing (keeps future Firestore rules happy)
-    if (!uData.linked_phone && linkedPhone) {
-      await db.collection("users").doc(decoded.uid).set({ linked_phone: linkedPhone }, { merge: true });
     }
 
     // Read customer live summary (by doc ID or phone field) & auto-repair skeleton/prefix-only names

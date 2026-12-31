@@ -122,9 +122,10 @@ export function validateAndApplyStockDelta(
     }
 
     let matchedAny = false;
+    const hasCombos = Boolean(combosRaw && combosRaw.length > 0);
 
-    // 1. Check variant_combos exact key match
-    if (combosRaw && combosRaw.length > 0 && vNorm) {
+    // 1. Check variant_combos exact key match (strict: when combos exist, MUST match an exact combo!)
+    if (hasCombos && combosRaw && vNorm) {
       const idx = combosRaw.findIndex((c) => normVariantKey(c.key) === vNorm);
       if (idx >= 0) {
         matchedAny = true;
@@ -140,11 +141,18 @@ export function validateAndApplyStockDelta(
           combosRaw[idx].stock = mode === "deduct" ? curr - qty : curr + qty;
           combosDirty = true;
         }
+      } else if (mode === "deduct") {
+        return {
+          ok: false,
+          status: 400,
+          error: `Tổ hợp phân loại "${rawVariant}" của "${productName}" không hợp lệ.`,
+        };
       }
     }
 
     // 2. Check option_groups / optionGroups (parts joined by " · ")
-    if (groupsRaw && groupsRaw.length > 0 && vNorm) {
+    //    When no variant_combos exist and multiple groups are configured, require ALL groups to match!
+    if (!hasCombos && groupsRaw && groupsRaw.length > 0 && vNorm) {
       const parts = rawVariant
         .split("·")
         .map((p) => normVariantKey(p))
@@ -173,13 +181,17 @@ export function validateAndApplyStockDelta(
           }
         }
       }
-      if (mode === "deduct" && !combosDirty && groupMatches === 0 && parts.length > 0) {
-        // Still allow matching variant_options below before failing
+      if (mode === "deduct" && groupsRaw.length >= 2 && groupMatches < groupsRaw.length) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Vui lòng chọn đầy đủ tất cả nhóm phân loại cho "${productName}".`,
+        };
       }
     }
 
     // 3. Check variant_options / variantOptions
-    if (optsRaw && optsRaw.length > 0 && vNorm) {
+    if (!hasCombos && optsRaw && optsRaw.length > 0 && vNorm) {
       const idx = optsRaw.findIndex(
         (o) => normVariantKey(o.label ?? o.name) === vNorm
       );

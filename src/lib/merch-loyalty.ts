@@ -120,8 +120,12 @@ export async function confirmMerchOrderPaidTransaction(
     const order = freshOrderSnap.data() || {};
     const orderCode = String(order.order_code || orderRef.id);
     const orderTotal = Math.max(0, Number(order.total || 0));
+    const hasPaidOverride = opts.paidAmount !== undefined;
+    if (hasPaidOverride && (!Number.isFinite(opts.paidAmount) || Number(opts.paidAmount) < orderTotal)) {
+      return;
+    }
     const effectivePaid =
-      typeof opts.paidAmount === "number" && opts.paidAmount > 0
+      hasPaidOverride && typeof opts.paidAmount === "number" && opts.paidAmount > 0
         ? opts.paidAmount
         : orderTotal;
 
@@ -138,7 +142,6 @@ export async function confirmMerchOrderPaidTransaction(
 
     if (requirePending && order.status !== "pending_payment") return;
     if (order.status === "cancelled") return;
-    if (typeof opts.paidAmount === "number" && opts.paidAmount < orderTotal) return;
 
     // 2. Read user & customer BEFORE any writes
     // SECURITY: When orderUid is present, ONLY trust verified uData.linked_phone — NEVER

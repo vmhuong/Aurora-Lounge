@@ -7,12 +7,11 @@ import { getTierAndRate } from "@/lib/merch-loyalty";
 import { findActiveStaffByPhone } from "@/lib/staff-privilege";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { safeEqualString } from "@/lib/otp-crypto";
+import { getAndVerifyStaffSecret } from "@/lib/staff-secret";
 import { normalizePosTableCode, verifyTableQrToken } from "@/lib/table-secrets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const PIN_SALT = "AURORA_PIN_SALT_2026_";
 
 const ALLOWED_ORIGINS = new Set([
   "https://qr-ordering-system-1b7d4.web.app",
@@ -20,26 +19,21 @@ const ALLOWED_ORIGINS = new Set([
   "https://aurora-lounge.vercel.app",
 ]);
 
+function isAllowedLocalOrigin(origin: string | null): boolean {
+  if (process.env.NODE_ENV === "production") return false;
+  return Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+}
+
 function corsHeaders(origin: string | null): Record<string, string> {
-  const isLocal = Boolean(
-    origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
-  );
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     Vary: "Origin",
   };
-  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocal)) {
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isAllowedLocalOrigin(origin))) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
-}
-
-function hashStaffPin(pin: string): string {
-  return crypto
-    .createHash("sha256")
-    .update(PIN_SALT + String(pin || "").trim())
-    .digest("hex");
 }
 
 function maskCustomerName(fullName: string): string {
@@ -47,6 +41,12 @@ function maskCustomerName(fullName: string): string {
   if (parts.length <= 1) return fullName;
   const last = parts[parts.length - 1];
   return `${parts[0]} ${parts.slice(1, -1).map((p) => `${p[0]}.`).join(" ")} ${last}`.replace(/\s+/g, " ");
+}
+
+function maskPhone(phone: string): string {
+  const p = String(phone || "").replace(/\s+/g, "");
+  if (p.length < 7) return p || "---";
+  return `${p.slice(0, 4)}***${p.slice(-3)}`;
 }
 
 export async function OPTIONS(req: Request) {
@@ -60,75 +60,23 @@ export async function POST(req: Request) {
   const headers = corsHeaders(req.headers.get("origin"));
   try {
     const ip = getClientIp(req);
-    const rl = getRateLimiter("pos-attach-member", 10, "10 m");
-    if (rl) {
-      const { success } = await rl.limit(ip);
-      if (!success) {
-        return NextResponse.json(
-          { error: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút." },
-          { status: 429, headers }
-        );
-      }
+    const rl = getRateLimiter("pos-attach-member", 20, "10 m");
+    const { success } = await rl.limit(ip);
+    if (!success) {
+      return NextResponse.json(
+        { error: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút." },
+        { status: 429, headers }
+      );
     }
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action || "").trim().toLowerCase();
     const cleanTable = normalizePosTableCode(body.tableId);
     const qrToken = String(body.qrToken || body.token || "").trim();
+    const providedSessionSecret = String(body.sessionSecret || "").trim();
 
-    if (action === "detach") {
-      if (!cleanTable) {
-        return NextResponse.json(
-          { error: "Thiếu thông tin bàn." },
-          { status: 400, headers }
-        );
-      }
-      const { adminAuth, adminDb: db } = await getAdminServices();
-      const authHeader = req.headers.get("authorization") || "";
-      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      let isVerifiedStaffCaller = false;
-      if (idToken) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(idToken);
-          isVerifiedStaffCaller =
-            decoded.staff === true || decoded.manager === true || decoded.admin === true;
-        } catch {}
-      }
-
-      const tableRef = db.collection("tables").doc(cleanTable);
-      const tableSnap = await tableRef.get();
-      if (!tableSnap.exists) {
-        return NextResponse.json({ error: "Không tìm thấy thông tin bàn." }, { status: 404, headers });
-      }
-      if (!isVerifiedStaffCaller) {
-        const ok = await verifyTableQrToken(db, cleanTable, qrToken);
-        if (!ok) {
-          return NextResponse.json(
-            { error: "Phiên QR bàn không hợp lệ. Vui lòng quét lại mã QR trên bàn." },
-            { status: 403, headers }
-          );
-        }
-      }
-
-      await tableRef.set(
-        {
-          attached_customer: null,
-          use_points: false,
-          updated_at: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-      return NextResponse.json({ ok: true, detached: true }, { headers });
-    }
-
-    const phone = normalizePhone(String(body.phone || ""));
-    const staffPin = String(body.staffPin || "").trim();
-
-    if (!cleanTable || phone.length < 9 || phone.length > 12) {
-      return NextResponse.json(
-        { error: "Vui lòng nhập số điện thoại hợp lệ (9–12 chữ số)." },
-        { status: 400, headers }
-      );
+    if (!cleanTable) {
+      return NextResponse.json({ error: "Thiếu thông tin bàn." }, { status: 400, headers });
     }
 
     const { adminAuth, adminDb: db } = await getAdminServices();
@@ -137,23 +85,17 @@ export async function POST(req: Request) {
     const authHeader = req.headers.get("authorization") || "";
     const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     let isVerifiedStaffCaller = false;
-    let verifiedMemberPhone = "";
     if (idToken) {
       try {
         const decoded = await adminAuth.verifyIdToken(idToken);
         isVerifiedStaffCaller =
           decoded.staff === true || decoded.manager === true || decoded.admin === true;
-        if (!isVerifiedStaffCaller) {
-          const uSnap = await db.collection("users").doc(decoded.uid).get();
-          verifiedMemberPhone = uSnap.exists
-            ? normalizePhone(uSnap.data()?.linked_phone as string | undefined)
-            : "";
-        }
       } catch {}
     }
 
     const tableRef = db.collection("tables").doc(cleanTable);
-    const tableSnap = await tableRef.get();
+    const sessionRef = db.collection("table_sessions").doc(cleanTable);
+    const [tableSnap, sessionSnap] = await Promise.all([tableRef.get(), sessionRef.get()]);
     if (!tableSnap.exists) {
       return NextResponse.json({ error: "Không tìm thấy thông tin bàn." }, { status: 404, headers });
     }
@@ -167,8 +109,90 @@ export async function POST(req: Request) {
           { status: 403, headers }
         );
       }
+    }
 
-      // Require at least 1 active order on the table before QR guests can attach a member
+    const sData = sessionSnap.exists ? sessionSnap.data() || {} : {};
+    const storedSecret = typeof sData.session_secret === "string" ? sData.session_secret : "";
+    const isSessionOwner = Boolean(
+      providedSessionSecret && storedSecret && safeEqualString(providedSessionSecret, storedSecret)
+    );
+
+    // Action: STATUS (return fresh live points ONLY to verified staff or matching sessionSecret owner)
+    if (action === "status") {
+      if (!isVerifiedStaffCaller && !isSessionOwner) {
+        return NextResponse.json({ ok: true, member: null }, { headers });
+      }
+      const ac = (sData.attached_customer as Record<string, unknown> | undefined) || null;
+      if (!ac) {
+        return NextResponse.json({ ok: true, member: null }, { headers });
+      }
+      const isStaff = ac.is_staff === true || String(ac.tier || "").toLowerCase() === "staff";
+      let freshPoints = isStaff ? 0 : Math.max(0, Number(ac.points ?? ac.points_balance ?? 0));
+      let freshTierLabel = String(ac.role_label || ac.tierLabel || "");
+      if (!isStaff && ac.phone) {
+        const cSnap = await db.collection("customers").doc(normalizePhone(String(ac.phone))).get();
+        if (cSnap.exists) {
+          const cd = cSnap.data() || {};
+          freshPoints = Math.max(0, Number(cd.points ?? cd.points_balance ?? 0));
+          freshTierLabel = getTierAndRate(Math.max(0, Number(cd.total_spend ?? cd.totalSpend ?? 0))).label;
+        }
+      }
+      return NextResponse.json(
+        {
+          ok: true,
+          member: {
+            name: String(ac.name || (isStaff ? "Nhân viên Aurora" : "Thành viên")),
+            phone: maskPhone(String(ac.phone || "")),
+            tier: String(ac.tier || (isStaff ? "staff" : "member")),
+            tierLabel: freshTierLabel,
+            roleLabel: String(ac.role_label || ""),
+            is_staff: isStaff,
+            points: freshPoints,
+          },
+        },
+        { headers }
+      );
+    }
+
+    // Action: DETACH (restricted to verified Staff OR exact device holding sessionSecret!)
+    if (action === "detach") {
+      if (!isVerifiedStaffCaller && !isSessionOwner) {
+        return NextResponse.json(
+          { error: "Chỉ thiết bị đã gắn thẻ hoặc nhân viên mới có quyền gỡ thẻ khỏi bàn." },
+          { status: 403, headers }
+        );
+      }
+
+      const batch = db.batch();
+      batch.set(
+        tableRef,
+        {
+          attached_customer: null,
+          use_points: false,
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      if (sessionSnap.exists) {
+        batch.delete(sessionRef);
+      }
+      await batch.commit();
+      return NextResponse.json({ ok: true, detached: true }, { headers });
+    }
+
+    // Default Action: ATTACH
+    const phone = normalizePhone(String(body.phone || ""));
+    const staffPin = String(body.staffPin || "").trim();
+
+    if (phone.length < 9 || phone.length > 12) {
+      return NextResponse.json(
+        { error: "Vui lòng nhập số điện thoại hợp lệ (9–12 chữ số)." },
+        { status: 400, headers }
+      );
+    }
+
+    // Require at least 1 active order on the table before QR guests can attach a member
+    if (!isVerifiedStaffCaller) {
       const tableVariants = Array.from(
         new Set([
           cleanTable,
@@ -195,8 +219,13 @@ export async function POST(req: Request) {
     }
 
     const tData = tableSnap.data() || {};
-    const existingAttached = tData.attached_customer as Record<string, unknown> | null | undefined;
-    const existingPhone = existingAttached ? normalizePhone(String(existingAttached.phone || "")) : "";
+    const existingPrivate = (sData.attached_customer as Record<string, unknown> | undefined) || null;
+    const existingPublic = (tData.attached_customer as Record<string, unknown> | undefined) || null;
+    const existingPhone = existingPrivate
+      ? normalizePhone(String(existingPrivate.phone || ""))
+      : existingPublic
+      ? normalizePhone(String(existingPublic.phone || ""))
+      : "";
     if (!isVerifiedStaffCaller && existingPhone && existingPhone !== phone) {
       return NextResponse.json(
         {
@@ -222,23 +251,17 @@ export async function POST(req: Request) {
           );
         }
         const pinRl = getRateLimiter("pos-staff-pin", 5, "10 m");
-        if (pinRl) {
-          const { success } = await pinRl.limit(`${ip}:${phone}`);
-          if (!success) {
-            return NextResponse.json(
-              { error: "Bạn nhập sai mã PIN quá nhiều lần. Vui lòng đợi 10 phút." },
-              { status: 429, headers }
-            );
-          }
+        const { success: pinOk } = await pinRl.limit(`${ip}:${phone}`);
+        if (!pinOk) {
+          return NextResponse.json(
+            { error: "Bạn nhập sai mã PIN quá nhiều lần. Vui lòng đợi 10 phút." },
+            { status: 429, headers }
+          );
         }
         const staffDoc = await db.collection("staff").doc(activeStaff.id).get();
         const sd = staffDoc.exists ? staffDoc.data() || {} : {};
-        const inputHash = hashStaffPin(staffPin);
-        const okHash = Boolean(sd.pin_hash && safeEqualString(String(sd.pin_hash), inputHash));
-        const okPlain =
-          (sd.pin !== undefined && sd.pin !== null && String(sd.pin) !== "" && safeEqualString(String(sd.pin), staffPin)) ||
-          (sd.password !== undefined && sd.password !== null && String(sd.password) !== "" && safeEqualString(String(sd.password), staffPin));
-        if (!okHash && !okPlain) {
+        const verified = await getAndVerifyStaffSecret(db, activeStaff.id, sd, staffPin);
+        if (!verified) {
           return NextResponse.json(
             { requiresStaffPin: true, error: "Mã PIN nhân viên không chính xác." },
             { status: 401, headers }
@@ -246,32 +269,60 @@ export async function POST(req: Request) {
         }
       }
 
-      await tableRef.set(
+      const sessionSecret = crypto.randomBytes(24).toString("base64url");
+      const fullStaffObj = {
+        id: activeStaff.id,
+        name: activeStaff.name,
+        phone: activeStaff.phone,
+        role: activeStaff.role,
+        role_label: activeStaff.roleLabel,
+        is_staff: true,
+        staff_discount_rate: activeStaff.discountRate,
+        tier: "staff",
+        points: 0,
+        total_spend: 0,
+      };
+      const publicStub = {
+        id: activeStaff.id,
+        name: maskCustomerName(activeStaff.name),
+        phone_masked: maskPhone(activeStaff.phone),
+        role: activeStaff.role,
+        role_label: activeStaff.roleLabel,
+        is_staff: true,
+        staff_discount_rate: activeStaff.discountRate,
+        tier: "staff",
+      };
+
+      const batch = db.batch();
+      batch.set(
+        sessionRef,
         {
-          attached_customer: {
-            id: activeStaff.id,
-            name: activeStaff.name,
-            phone: activeStaff.phone,
-            role: activeStaff.role,
-            role_label: activeStaff.roleLabel,
-            is_staff: true,
-            staff_discount_rate: activeStaff.discountRate,
-            tier: "staff",
-            points: 0,
-            total_spend: 0,
-          },
+          attached_customer: fullStaffObj,
+          use_points: false,
+          session_secret: sessionSecret,
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      batch.set(
+        tableRef,
+        {
+          attached_customer: publicStub,
           use_points: false,
           applied_voucher: null,
           updated_at: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
+      await batch.commit();
+
       return NextResponse.json(
         {
           ok: true,
+          sessionSecret,
           member: {
             name: activeStaff.name,
-            phone: activeStaff.phone,
+            phone: maskPhone(activeStaff.phone),
             tier: "staff",
             tierLabel: `${activeStaff.roleLabel} · Giảm 20%`,
             roleLabel: activeStaff.roleLabel,
@@ -306,29 +357,53 @@ export async function POST(req: Request) {
     const points = Math.max(0, Number(c.points ?? c.points_balance ?? 0));
     const { tier, label: tierLabel } = getTierAndRate(totalSpend);
     const custName = String(c.name || "Thành viên Aurora").trim();
+    const maskedName = maskCustomerName(custName);
+    const maskedPhone = maskPhone(phone);
+    const sessionSecret = crypto.randomBytes(24).toString("base64url");
 
-    await tableRef.set(
+    const fullCustObj = {
+      id: custDoc.id,
+      name: custName,
+      phone,
+      email: String(c.email || ""),
+      tier,
+      points,
+      total_spend: totalSpend,
+    };
+    const publicStub = {
+      id: custDoc.id,
+      name: maskedName,
+      phone_masked: maskedPhone,
+      tier,
+    };
+
+    const batch = db.batch();
+    batch.set(
+      sessionRef,
       {
-        attached_customer: {
-          id: custDoc.id,
-          name: custName,
-          phone,
-          email: String(c.email || ""),
-          tier,
-          points,
-          total_spend: totalSpend,
-        },
+        attached_customer: fullCustObj,
+        session_secret: sessionSecret,
         updated_at: FieldValue.serverTimestamp(),
       },
       { merge: true }
     );
+    batch.set(
+      tableRef,
+      {
+        attached_customer: publicStub,
+        updated_at: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await batch.commit();
 
     return NextResponse.json(
       {
         ok: true,
+        sessionSecret,
         member: {
           name: custName,
-          phone,
+          phone: maskedPhone,
           tier,
           tierLabel,
           points,
