@@ -2,9 +2,9 @@ name: Monthly Birthday Vouchers
 
 on:
   schedule:
-    # Chay luc 09:00 sang gio VN (02:00 UTC) vao ngay 28-31 hang thang;
+    # Chay luc 09:17 sang gio VN (02:17 UTC) vao ngay 28-31 hang thang (dung phut le tranh tac queue dau gio);
     # API tu kiem tra dung ngay cuoi cung cua thang theo gio Viet Nam moi gui.
-    - cron: "0 2 28-31 * *"
+    - cron: "17 2 28-31 * *"
   workflow_dispatch:
 
 jobs:
