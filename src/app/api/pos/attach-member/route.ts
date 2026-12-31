@@ -72,8 +72,55 @@ export async function POST(req: Request) {
     }
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const action = String(body.action || "").trim().toLowerCase();
     const cleanTable = normalizePosTableCode(body.tableId);
     const qrToken = String(body.qrToken || body.token || "").trim();
+
+    if (action === "detach") {
+      if (!cleanTable) {
+        return NextResponse.json(
+          { error: "Thiếu thông tin bàn." },
+          { status: 400, headers }
+        );
+      }
+      const { adminAuth, adminDb: db } = await getAdminServices();
+      const authHeader = req.headers.get("authorization") || "";
+      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      let isVerifiedStaffCaller = false;
+      if (idToken) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(idToken);
+          isVerifiedStaffCaller =
+            decoded.staff === true || decoded.manager === true || decoded.admin === true;
+        } catch {}
+      }
+
+      const tableRef = db.collection("tables").doc(cleanTable);
+      const tableSnap = await tableRef.get();
+      if (!tableSnap.exists) {
+        return NextResponse.json({ error: "Không tìm thấy thông tin bàn." }, { status: 404, headers });
+      }
+      if (!isVerifiedStaffCaller) {
+        const ok = await verifyTableQrToken(db, cleanTable, qrToken);
+        if (!ok) {
+          return NextResponse.json(
+            { error: "Phiên QR bàn không hợp lệ. Vui lòng quét lại mã QR trên bàn." },
+            { status: 403, headers }
+          );
+        }
+      }
+
+      await tableRef.set(
+        {
+          attached_customer: null,
+          use_points: false,
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return NextResponse.json({ ok: true, detached: true }, { headers });
+    }
+
     const phone = normalizePhone(String(body.phone || ""));
     const staffPin = String(body.staffPin || "").trim();
 
