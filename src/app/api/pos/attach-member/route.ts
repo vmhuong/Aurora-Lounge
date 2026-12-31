@@ -120,6 +120,31 @@ export async function POST(req: Request) {
           { status: 403, headers }
         );
       }
+
+      // Require at least 1 active order on the table before QR guests can attach a member
+      const tableVariants = Array.from(
+        new Set([
+          cleanTable,
+          `Table ${cleanTable}`,
+          `table_${cleanTable}`,
+          `Bàn ${cleanTable}`,
+          `Ban ${cleanTable}`,
+        ])
+      );
+      const ordersSnap = await db
+        .collection("orders")
+        .where("table_id", "in", tableVariants)
+        .get();
+      const activeStatuses = new Set(["pending", "cooking", "done", "ready", "served"]);
+      const hasActiveOrder = ordersSnap.docs.some((d) =>
+        activeStatuses.has(String(d.data()?.status || "").trim().toLowerCase())
+      );
+      if (!hasActiveOrder) {
+        return NextResponse.json(
+          { error: "Vui lòng gọi ít nhất 1 món trước khi gắn thẻ thành viên." },
+          { status: 400, headers }
+        );
+      }
     }
 
     const tData = tableSnap.data() || {};
@@ -231,11 +256,9 @@ export async function POST(req: Request) {
 
     const c = custDoc.data() || {};
     const totalSpend = Math.max(0, Number(c.total_spend ?? c.totalSpend ?? 0));
-    const points = Math.max(0, Number(c.points ?? 0));
+    const points = Math.max(0, Number(c.points ?? c.points_balance ?? 0));
     const { tier, label: tierLabel } = getTierAndRate(totalSpend);
     const custName = String(c.name || "Thành viên Aurora").trim();
-    const canViewPrivatePoints =
-      isVerifiedStaffCaller || (Boolean(verifiedMemberPhone) && verifiedMemberPhone === phone);
 
     await tableRef.set(
       {
@@ -257,10 +280,11 @@ export async function POST(req: Request) {
       {
         ok: true,
         member: {
-          name: canViewPrivatePoints ? custName : maskCustomerName(custName),
+          name: custName,
+          phone,
           tier,
           tierLabel,
-          ...(canViewPrivatePoints ? { points } : {}),
+          points,
         },
       },
       { headers }
