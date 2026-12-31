@@ -127,6 +127,7 @@ export function AccountClient() {
   const {
     user,
     authLoading,
+    profileSyncing,
     loginWithGoogle,
     loginWithEmail,
     registerWithEmail,
@@ -1234,7 +1235,12 @@ export function AccountClient() {
           <div className="pointer-events-none absolute -bottom-16 -left-12 w-40 h-40 rounded-full bg-emerald-500/10 blur-3xl" />
 
           <div className="relative flex items-center justify-between gap-2">
-            {user.isStaffMember ? (
+            {profileSyncing ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stonebg/10 border border-stonebg/20 text-[10.5px] font-mono uppercase tracking-[0.14em] text-stonebg/75 animate-pulse">
+                <span className="w-1.5 h-1.5 rounded-full bg-ochre/70" />
+                Đang đồng bộ...
+              </span>
+            ) : user.isStaffMember ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/50 text-[10.5px] font-mono uppercase tracking-[0.14em] text-amber-200 font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
                 STAFF · GIẢM 20%
@@ -1246,7 +1252,7 @@ export function AccountClient() {
               </span>
             )}
             <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-stonebg/40">
-              {user.isStaffMember ? "Staff Pass" : "Aurora Card"}
+              {profileSyncing ? "Aurora Card" : user.isStaffMember ? "Staff Pass" : "Aurora Card"}
             </span>
           </div>
 
@@ -1262,7 +1268,18 @@ export function AccountClient() {
             </div>
           </div>
 
-          {user.isStaffMember ? (
+          {profileSyncing ? (
+            <div className="relative pt-4 border-t border-stonebg/12 space-y-3 animate-pulse">
+              <div className="text-xs text-stonebg/70">
+                Đang đồng bộ điểm &amp; hạng thành viên...
+              </div>
+              <div className="h-8 w-40 rounded-md bg-stonebg/10" />
+              <div className="grid grid-cols-2 gap-3 pt-3 border-t border-stonebg/10">
+                <div className="h-7 w-24 rounded-md bg-stonebg/10" />
+                <div className="h-7 w-24 ml-auto rounded-md bg-stonebg/10" />
+              </div>
+            </div>
+          ) : user.isStaffMember ? (
             <div className="relative pt-4 border-t border-stonebg/12 space-y-3">
               <div className="p-3.5 rounded-xl bg-amber-400/10 border border-amber-300/30 space-y-1">
                 <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-200/80">

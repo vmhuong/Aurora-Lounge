@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -13,16 +13,12 @@ import {
   type User,
 } from "firebase/auth";
 import {
-  collection,
   doc,
   getDoc,
-  getDocs,
   onSnapshot,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from "firebase/firestore";
 import { auth, db, googleProvider } from "@/lib/firebase";
 import { formatAuthError, formatVND, MAX_POINTS_RATIO, normalizePhone, SHIPPING_FEE } from "@/lib/format";
@@ -54,6 +50,64 @@ interface MemberInfo {
   isStaffMember?: boolean;
   staffRoleLabel?: string;
   staffDiscountRate?: number;
+}
+
+const PROFILE_CACHE_KEY = "aurora_web2_member_cache_v1";
+const PROFILE_CACHE_TTL_MS = 30 * 60 * 1000;
+
+function readCachedMember(uid: string): MemberInfo | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MemberInfo> & { cachedAt?: number };
+    if (!parsed || parsed.uid !== uid) return null;
+    if (Date.now() - Number(parsed.cachedAt || 0) >= PROFILE_CACHE_TTL_MS) return null;
+    const { cachedAt: _cachedAt, ...member } = parsed;
+    void _cachedAt;
+    if (typeof member.uid !== "string" || typeof member.email !== "string") return null;
+    return {
+      uid: member.uid,
+      name: typeof member.name === "string" ? member.name : "Thành viên",
+      email: member.email,
+      linkedPhone: typeof member.linkedPhone === "string" ? member.linkedPhone : null,
+      points: typeof member.points === "number" ? member.points : 0,
+      totalSpend: typeof member.totalSpend === "number" ? member.totalSpend : 0,
+      tier: typeof member.tier === "string" ? member.tier : "Thành viên",
+      tierEarnRate: typeof member.tierEarnRate === "number" ? member.tierEarnRate : 3,
+      emailVerified: Boolean(member.emailVerified),
+      birthday: typeof member.birthday === "string" ? member.birthday : null,
+      phoneChangeCount: typeof member.phoneChangeCount === "number" ? member.phoneChangeCount : 0,
+      savedPhone: typeof member.savedPhone === "string" ? member.savedPhone : "",
+      savedAddress: typeof member.savedAddress === "string" ? member.savedAddress : "",
+      isStaffMember: Boolean(member.isStaffMember),
+      staffRoleLabel: typeof member.staffRoleLabel === "string" ? member.staffRoleLabel : "",
+      staffDiscountRate: typeof member.staffDiscountRate === "number" ? member.staffDiscountRate : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedMember(member: MemberInfo): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(
+      PROFILE_CACHE_KEY,
+      JSON.stringify({ ...member, cachedAt: Date.now() })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearCachedMember(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(PROFILE_CACHE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function getTierFromSpend(spend: number): { label: string; earnRate: number } {
@@ -101,6 +155,7 @@ interface AppContextValue {
   total: number;
   user: MemberInfo | null;
   authLoading: boolean;
+  profileSyncing: boolean;
   refreshUserProfile: () => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
@@ -130,6 +185,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [usePoints, setUsePoints] = useState(false);
   const [user, setUser] = useState<MemberInfo | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [profileSyncing, setProfileSyncing] = useState(false);
+  const [profileHydrated, setProfileHydrated] = useState(false);
+  const loadSeqRef = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   const [qrModal, setQrModal] = useState<QrModalState | null>(null);
   const [bankConfig, setBankConfig] = useState<BankConfig>(DEFAULT_BANK_CONFIG);
@@ -272,6 +330,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadMemberDoc = useCallback(async (fbUser: User) => {
+    const seq = ++loadSeqRef.current;
     let linkedPhone: string | null = null;
     let points = 0;
     let totalSpend = 0;
@@ -284,25 +343,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let isStaffMember = false;
     let staffRoleLabel = "";
     let staffDiscountRate = 0;
-    if (db) {
-      try {
-        const userRef = doc(db, "users", fbUser.uid);
-        const snap = await getDoc(userRef);
-        if (snap.exists()) {
-          const data = snap.data();
-          linkedPhone = typeof data.linked_phone === "string" && data.linked_phone ? normalizePhone(data.linked_phone) : null;
-          points = typeof data.points_balance === "number" ? data.points_balance : 0;
-          birthday = typeof data.birthday === "string" && data.birthday.trim() ? data.birthday.trim() : null;
-          phoneChangeCount = typeof data.phone_change_count === "number" ? data.phone_change_count : 0;
-          if (Array.isArray(data.wishlist)) {
-            remoteWishlist = data.wishlist.map(String);
+
+    try {
+      const clientTask = (async () => {
+        if (!db) return null;
+        try {
+          const userRef = doc(db, "users", fbUser.uid);
+          const snap = await getDoc(userRef);
+          if (snap.exists()) {
+            return { data: snap.data(), isNew: false };
           }
-          if (Array.isArray(data.cart)) {
-            remoteCart = data.cart as CartItem[];
-          }
-          if (typeof data.saved_phone === "string") savedPhone = data.saved_phone;
-          if (typeof data.saved_address === "string") savedAddress = data.saved_address;
-        } else {
           await setDoc(userRef, {
             displayName: fbUser.displayName || fbUser.email?.split("@")[0] || "Khách hàng",
             email: fbUser.email || "",
@@ -312,86 +362,126 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             created_at: serverTimestamp(),
             updated_at: serverTimestamp(),
           });
-          remoteWishlist = [];
-          remoteCart = [];
+          return { data: null, isNew: true };
+        } catch {
+          return null;
         }
-        // Also check approved phone_link_requests (works even when admin.html uses PIN auth)
-        if (!linkedPhone) {
-          try {
-            const approvedSnap = await getDocs(
-              query(
-                collection(db, "phone_link_requests"),
-                where("uid", "==", fbUser.uid),
-                where("status", "==", "approved")
-              )
-            );
-            if (!approvedSnap.empty) {
-              const reqData = approvedSnap.docs[0].data();
-              if (typeof reqData.phone === "string" && reqData.phone) {
-                linkedPhone = normalizePhone(reqData.phone);
-              }
-              if (typeof reqData.points_balance === "number") {
-                points = reqData.points_balance;
-              }
-            }
-          } catch {
-            // ignore
-          }
-        }
-        // Refresh live points, linkedPhone, total_spend & Staff privilege via Admin SDK APIs
+      })();
+
+      const summaryTask = (async () => {
         try {
           const idToken = await fbUser.getIdToken();
-          const [hRes, sRes] = await Promise.all([
-            fetch("/api/member/history", { headers: { Authorization: `Bearer ${idToken}` } }).catch(() => null),
-            fetch("/api/member/staff-status", { headers: { Authorization: `Bearer ${idToken}` } }).catch(() => null),
-          ]);
-          if (hRes && hRes.ok) {
-            const hData = await hRes.json();
-            if (hData.linkedPhone) linkedPhone = hData.linkedPhone;
-            if (typeof hData.points === "number") points = hData.points;
-            if (typeof hData.totalSpend === "number") totalSpend = hData.totalSpend;
-          }
-          if (sRes && sRes.ok) {
-            const sData = await sRes.json();
-            if (sData.isStaff && sData.staff) {
-              isStaffMember = true;
-              staffRoleLabel = String(sData.staff.roleLabel || "Nhân viên Aurora");
-              staffDiscountRate = Number(sData.staff.discountRate || 0.2);
-            }
-          }
+          const res = await fetch("/api/member/summary", {
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (!res.ok) return null;
+          return (await res.json()) as {
+            ok?: boolean;
+            linkedPhone?: string | null;
+            points?: number;
+            totalSpend?: number;
+            birthday?: string | null;
+            phoneChangeCount?: number;
+            savedPhone?: string;
+            savedAddress?: string;
+            isStaff?: boolean;
+            staff?: { roleLabel?: string; discountRate?: number } | null;
+          };
         } catch {
-          // ignore offline fallback
+          return null;
         }
-      } catch {
-        // ignore rules/offline error
+      })();
+
+      const [clientResult, summaryResult] = await Promise.all([clientTask, summaryTask]);
+      if (seq !== loadSeqRef.current) return;
+
+      if (clientResult?.isNew) {
+        remoteWishlist = [];
+        remoteCart = [];
+      } else if (clientResult?.data) {
+        const data = clientResult.data;
+        linkedPhone =
+          typeof data.linked_phone === "string" && data.linked_phone
+            ? normalizePhone(data.linked_phone)
+            : null;
+        points = typeof data.points_balance === "number" ? data.points_balance : 0;
+        birthday =
+          typeof data.birthday === "string" && data.birthday.trim()
+            ? data.birthday.trim()
+            : null;
+        phoneChangeCount =
+          typeof data.phone_change_count === "number" ? data.phone_change_count : 0;
+        if (Array.isArray(data.wishlist)) {
+          remoteWishlist = data.wishlist.map(String);
+        }
+        if (Array.isArray(data.cart)) {
+          remoteCart = data.cart as CartItem[];
+        }
+        if (typeof data.saved_phone === "string") savedPhone = data.saved_phone;
+        if (typeof data.saved_address === "string") savedAddress = data.saved_address;
+      }
+
+      if (summaryResult?.ok) {
+        linkedPhone = summaryResult.linkedPhone ? normalizePhone(summaryResult.linkedPhone) : null;
+        if (typeof summaryResult.points === "number") points = summaryResult.points;
+        if (typeof summaryResult.totalSpend === "number") totalSpend = summaryResult.totalSpend;
+        birthday =
+          typeof summaryResult.birthday === "string" && summaryResult.birthday.trim()
+            ? summaryResult.birthday.trim()
+            : null;
+        if (typeof summaryResult.phoneChangeCount === "number") {
+          phoneChangeCount = summaryResult.phoneChangeCount;
+        }
+        if (typeof summaryResult.savedPhone === "string") savedPhone = summaryResult.savedPhone;
+        if (typeof summaryResult.savedAddress === "string") {
+          savedAddress = summaryResult.savedAddress;
+        }
+        if (summaryResult.isStaff && summaryResult.staff) {
+          isStaffMember = true;
+          staffRoleLabel = String(summaryResult.staff.roleLabel || "Nhân viên Aurora");
+          staffDiscountRate = Number(summaryResult.staff.discountRate || 0.2);
+        } else {
+          isStaffMember = false;
+          staffRoleLabel = "";
+          staffDiscountRate = 0;
+        }
+      }
+
+      if (remoteWishlist !== null) {
+        setWishlist(remoteWishlist);
+      }
+      if (remoteCart !== null) {
+        setCart(remoteCart);
+        setSelectedCartKeys(remoteCart.map((c) => `${c.id}::${c.variant || ""}`));
+      }
+
+      const tierInfo = getTierFromSpend(totalSpend);
+      const nextMember: MemberInfo = {
+        uid: fbUser.uid,
+        name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
+        email: fbUser.email || "",
+        linkedPhone,
+        points,
+        totalSpend,
+        tier: tierInfo.label,
+        tierEarnRate: tierInfo.earnRate,
+        emailVerified: fbUser.emailVerified,
+        birthday,
+        phoneChangeCount,
+        savedPhone,
+        savedAddress,
+        isStaffMember,
+        staffRoleLabel,
+        staffDiscountRate,
+      };
+      setUser(nextMember);
+      writeCachedMember(nextMember);
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setProfileSyncing(false);
+        setProfileHydrated(true);
       }
     }
-    if (remoteWishlist !== null) {
-      setWishlist(remoteWishlist);
-    }
-    if (remoteCart !== null) {
-      setCart(remoteCart);
-      setSelectedCartKeys(remoteCart.map((c) => `${c.id}::${c.variant || ""}`));
-    }
-    const tierInfo = getTierFromSpend(totalSpend);
-    setUser({
-      uid: fbUser.uid,
-      name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
-      email: fbUser.email || "",
-      linkedPhone,
-      points,
-      totalSpend,
-      tier: tierInfo.label,
-      tierEarnRate: tierInfo.earnRate,
-      emailVerified: fbUser.emailVerified,
-      birthday,
-      phoneChangeCount,
-      savedPhone,
-      savedAddress,
-      isStaffMember,
-      staffRoleLabel,
-      staffDiscountRate,
-    });
   }, []);
 
   const refreshUserProfile = useCallback(async () => {
@@ -405,10 +495,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
       return;
     }
-    const unsub = onAuthStateChanged(auth, async (fbUser: User | null) => {
+    const unsub = onAuthStateChanged(auth, (fbUser: User | null) => {
       if (!fbUser) {
+        loadSeqRef.current++;
+        clearCachedMember();
         setUser(null);
         setUsePoints(false);
+        setProfileSyncing(false);
+        setProfileHydrated(false);
         setAuthLoading(false);
         try {
           const saved = localStorage.getItem("aurora_web2_wishlist");
@@ -424,8 +518,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      await loadMemberDoc(fbUser);
+
+      const cached = readCachedMember(fbUser.uid);
+      const initialMember: MemberInfo = cached
+        ? {
+            ...cached,
+            name: fbUser.displayName || cached.name,
+            email: fbUser.email || cached.email,
+            emailVerified: fbUser.emailVerified,
+          }
+        : {
+            uid: fbUser.uid,
+            name: fbUser.displayName || fbUser.email?.split("@")[0] || "Thành viên",
+            email: fbUser.email || "",
+            linkedPhone: null,
+            points: 0,
+            totalSpend: 0,
+            tier: "Thành viên",
+            tierEarnRate: 3,
+            emailVerified: fbUser.emailVerified,
+            birthday: null,
+            phoneChangeCount: 0,
+            savedPhone: "",
+            savedAddress: "",
+            isStaffMember: false,
+            staffRoleLabel: "",
+            staffDiscountRate: 0,
+          };
+
+      setUser(initialMember);
+      setProfileSyncing(!cached);
+      setProfileHydrated(Boolean(cached));
       setAuthLoading(false);
+      void loadMemberDoc(fbUser);
     });
     return () => unsub();
   }, [loadMemberDoc]);
@@ -709,6 +834,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     if (!auth) return;
+    clearCachedMember();
     await signOut(auth);
     showToast("Đã đăng xuất.");
   }, [showToast]);
@@ -769,6 +895,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         total,
         user,
         authLoading,
+        profileSyncing,
         refreshUserProfile,
         loginWithGoogle,
         loginWithEmail,
@@ -881,7 +1008,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       )}
-      {user && !user.birthday && (
+      {user && profileHydrated && !user.birthday && (
         <CompleteProfileModal
           email={user.email}
           emailVerified={user.emailVerified}

@@ -28,6 +28,7 @@ export function CheckoutClient() {
     clearSelectedFromCart,
     user,
     authLoading,
+    profileSyncing,
     showToast,
   } = useApp();
 
@@ -461,7 +462,11 @@ export function CheckoutClient() {
             ))}
           </div>
 
-          {isStaff ? (
+          {profileSyncing ? (
+            <div className="p-4 rounded-sm bg-stonebg border border-forest/10 text-xs text-forest/70 animate-pulse">
+              Đang đồng bộ điểm &amp; đặc quyền thành viên...
+            </div>
+          ) : isStaff ? (
             <div className="p-4 rounded-sm bg-forest text-stonebg space-y-1.5 border border-ochre/30">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-ochre flex items-center gap-1.5">
@@ -604,10 +609,14 @@ export function CheckoutClient() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || profileSyncing}
             className="btn-sheen w-full h-12 rounded-sm bg-terra hover:bg-terradark text-white text-sm font-semibold cursor-pointer transition disabled:opacity-60"
           >
-            {submitting ? "Đang kiểm tra kho & tạo đơn..." : "Đặt hàng & Lấy mã VietQR →"}
+            {profileSyncing
+              ? "Đang đồng bộ ưu đãi..."
+              : submitting
+              ? "Đang kiểm tra kho & tạo đơn..."
+              : "Đặt hàng & Lấy mã VietQR →"}
           </button>
 
           <p className="text-[11px] text-forest/60 flex items-center justify-center gap-1.5">

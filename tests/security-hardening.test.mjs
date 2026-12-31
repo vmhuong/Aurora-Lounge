@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { validateAndApplyStockDelta, hasConfiguredVariants } from "../src/lib/merch-stock.ts";
 import { hashOtpCode, safeEqualString, signOtpPayload } from "../src/lib/otp-crypto.ts";
 import { sanitizeReviewKeyPart } from "../src/lib/merch-review.ts";
@@ -282,4 +284,22 @@ test("customer-lookup resolves legacy auto-ID customer docs when phone-ID is abs
   assert.ok(res2);
   assert.equal(res2.isLegacyAutoId, true);
   assert.equal(res2.snap.data().points, 5000);
+});
+
+test("non-blocking auth hydration uses lightweight /api/member/summary", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const appProviderSrc = fs.readFileSync(path.join(root, "src/components/AppProvider.tsx"), "utf8");
+  const summaryRouteSrc = fs.readFileSync(path.join(root, "src/app/api/member/summary/route.ts"), "utf8");
+
+  assert.match(appProviderSrc, /fetch\("\/api\/member\/summary"/);
+  assert.doesNotMatch(appProviderSrc, /fetch\("\/api\/member\/history"/);
+  assert.doesNotMatch(appProviderSrc, /fetch\("\/api\/member\/staff-status"/);
+  assert.match(appProviderSrc, /profileHydrated\s*&&\s*!user\.birthday/);
+
+  const authLoadingFalseIdx = appProviderSrc.indexOf("setAuthLoading(false);\n      void loadMemberDoc(fbUser);");
+  assert.ok(authLoadingFalseIdx > -1, "onAuthStateChanged must clear authLoading before invoking loadMemberDoc");
+
+  assert.doesNotMatch(summaryRouteSrc, /collection\("loyalty_transactions"\)/);
+  assert.doesNotMatch(summaryRouteSrc, /collection\("orders"\)/);
+  assert.doesNotMatch(summaryRouteSrc, /collection\("phone_link_requests"\)/);
 });
