@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
+import { resolveCustomerInTransaction } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,8 +67,11 @@ export async function POST(req: Request) {
       let custRef: FirebaseFirestore.DocumentReference | null = null;
       let cSnap: FirebaseFirestore.DocumentSnapshot | null = null;
       if (linkedPhone) {
-        custRef = db.collection("customers").doc(linkedPhone);
-        cSnap = await tx.get(custRef);
+        const resolvedCust = await resolveCustomerInTransaction(db, tx, linkedPhone);
+        if (resolvedCust) {
+          custRef = resolvedCust.ref;
+          cSnap = resolvedCust.snap;
+        }
       }
 
       tx.set(

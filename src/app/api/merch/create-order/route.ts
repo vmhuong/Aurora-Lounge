@@ -8,6 +8,7 @@ import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 import { getStaffRoleLabel, STAFF_DISCOUNT_RATE } from "@/lib/staff-privilege";
 import { validateAndApplyStockDelta } from "@/lib/merch-stock";
 import { getTodayVNDateStr } from "@/lib/booking-availability";
+import { resolveCustomerInTransaction } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -351,12 +352,14 @@ export async function POST(req: Request) {
       let customerSnap: FirebaseFirestore.DocumentSnapshot | null = null;
       let activeStaff: { id: string; name: string; roleLabel: string } | null = null;
       if (linkedPhone && linkedPhone.length >= 9) {
-        customerRef = db.collection("customers").doc(linkedPhone);
-        const [cSnap, staffSnap] = await Promise.all([
-          tx.get(customerRef),
+        const [resolvedCust, staffSnap] = await Promise.all([
+          resolveCustomerInTransaction(db, tx, linkedPhone),
           tx.get(db.collection("staff").where("phone", "==", linkedPhone).limit(5)),
         ]);
-        customerSnap = cSnap;
+        if (resolvedCust) {
+          customerRef = resolvedCust.ref;
+          customerSnap = resolvedCust.snap;
+        }
         for (const sd of staffSnap.docs) {
           const s = sd.data() || {};
           const st = String(s.status || "active").toLowerCase();

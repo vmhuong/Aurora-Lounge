@@ -81,7 +81,7 @@ export default function RootLayout({
       <body className="min-h-screen flex flex-col">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(cafeJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(cafeJsonLd).replace(/</g, "\\u003c") }}
         />
         <AppProvider>
           <ScrollReveal />

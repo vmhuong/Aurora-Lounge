@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { normalizePhone } from "./format";
 import { sendAuroraMail, wrapAuroraEmailHtml } from "./mailer";
 import { escapeTelegramHtml, sendTelegramAlert } from "./telegram";
+import { resolveCustomerInTransaction } from "./customer-lookup";
 
 export type MemberTierId = "member" | "silver" | "gold" | "diamond";
 
@@ -154,9 +155,10 @@ export async function confirmMerchOrderPaidTransaction(
     const phone = orderUid
       ? normalizePhone(uData.linked_phone as string | undefined)
       : normalizePhone(order.customer_phone as string | undefined);
-    const customerRef =
-      phone.length >= 9 ? db.collection("customers").doc(phone) : null;
-    const customerSnap = customerRef ? await fTx.get(customerRef) : null;
+    const resolvedCust =
+      phone.length >= 9 ? await resolveCustomerInTransaction(db, fTx, phone) : null;
+    const customerRef = resolvedCust ? resolvedCust.ref : null;
+    const customerSnap = resolvedCust ? resolvedCust.snap : null;
 
     // 3. Award loyalty points & increment total_spend if not already awarded (Staff orders do NOT earn points)
     const shouldAward = !order.points_awarded && order.is_staff_order !== true;

@@ -4,6 +4,8 @@ import { validateAndApplyStockDelta, hasConfiguredVariants } from "../src/lib/me
 import { hashOtpCode, safeEqualString, signOtpPayload } from "../src/lib/otp-crypto.ts";
 import { sanitizeReviewKeyPart } from "../src/lib/merch-review.ts";
 import { hashStaffSecretScrypt, verifyStaffSecret } from "../src/lib/staff-secret.ts";
+import { validateAndComputeOptionExtraFromDish } from "../src/lib/qr-order-validation.ts";
+import { resolveCustomerDocRef, resolveCustomerInTransaction } from "../src/lib/customer-lookup.ts";
 
 test("merch-stock unified deduction & refund", async (t) => {
   await t.test("rejects 'Tiêu chuẩn' and unknown variants when product has configured variants", () => {
@@ -130,4 +132,154 @@ test("merch-stock rejects partial selection for multi-group products without var
   const partial = validateAndApplyStockDelta(pData, [{ variant: "Kem", qty: 1 }], "deduct", "Áo");
   assert.equal(partial.ok, false);
   if (!partial.ok) assert.equal(partial.status, 400);
+});
+
+test("qr-order-validation enforces combo group min/max and preserves valid 0đ child options", () => {
+  const comboDish = {
+    id: "combo1",
+    name: "Combo Chill",
+    is_combo: true,
+    combo_groups: [
+      {
+        group_title: "Chọn món ăn",
+        min: 1,
+        max: 1,
+        items: [
+          { dish_id: "wings", name: "Cánh gà", extra: 0 },
+          { dish_id: "fries", name: "Khoai tây", extra: 0 },
+        ],
+      },
+      {
+        group_title: "Chọn đồ uống",
+        min: 1,
+        max: 1,
+        items: [
+          { dish_id: "tea", name: "Trà đào", extra: 0 },
+          { dish_id: "beer", name: "Bia thủ công", extra: 20000 },
+        ],
+      },
+    ],
+  };
+  const dishMap = new Map([
+    [
+      "tea",
+      {
+        id: "tea",
+        name: "Trà đào",
+        option_groups: [
+          {
+            name: "Đá",
+            values: [
+              { label: "Ít đá", price: 0 },
+              { label: "Trân châu", price: 10000 },
+            ],
+          },
+        ],
+      },
+    ],
+  ]);
+
+  // Reject over-capacity combo stuffing (2 items in max=1 group)
+  const stuffed = validateAndComputeOptionExtraFromDish(
+    comboDish,
+    [],
+    [
+      { group_title: "Chọn món ăn", dish_id: "wings", name: "Cánh gà" },
+      { group_title: "Chọn món ăn", dish_id: "fries", name: "Khoai tây" },
+    ],
+    dishMap
+  );
+  assert.equal(stuffed.ok, false);
+  if (!stuffed.ok) assert.equal(stuffed.status, 400);
+
+  // Reject missing required group (min=1)
+  const missing = validateAndComputeOptionExtraFromDish(
+    comboDish,
+    [],
+    [{ group_title: "Chọn món ăn", dish_id: "wings", name: "Cánh gà" }],
+    dishMap
+  );
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.status, 400);
+
+  // Reject paid child option injection in combo
+  const paidOpt = validateAndComputeOptionExtraFromDish(
+    comboDish,
+    [],
+    [
+      { group_title: "Chọn món ăn", dish_id: "wings", name: "Cánh gà" },
+      {
+        group_title: "Chọn đồ uống",
+        dish_id: "tea",
+        name: "Trà đào",
+        selected_options: [{ group_name: "Đá", item_name: "Trân châu" }],
+      },
+    ],
+    dishMap
+  );
+  assert.equal(paidOpt.ok, false);
+
+  // Accept valid combo selection with 0đ child option preserved in summary
+  const valid = validateAndComputeOptionExtraFromDish(
+    comboDish,
+    [],
+    [
+      { group_title: "Chọn món ăn", dish_id: "wings", name: "Cánh gà" },
+      {
+        group_title: "Chọn đồ uống",
+        dish_id: "tea",
+        name: "Trà đào",
+        selected_options: [{ group_name: "Đá", item_name: "Ít đá" }],
+      },
+    ],
+    dishMap
+  );
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.optionsPrice, 0);
+    assert.match(valid.serverComboSummary, /Trà đào \(Ít đá\)/);
+    assert.equal(valid.safeComboSelection[1].options_summary, "Ít đá");
+  }
+});
+
+test("customer-lookup resolves legacy auto-ID customer docs when phone-ID is absent", async () => {
+  const autoRef = { id: "KLWnd20Hs6vpH74LMhuq" };
+  const autoSnap = { exists: true, id: autoRef.id, ref: autoRef, data: () => ({ phone: "0912345678", points: 5000 }) };
+  const missingRef = { id: "0912345678" };
+  const missingSnap = { exists: false, id: "0912345678", ref: missingRef, data: () => undefined };
+
+  const fakeDb = {
+    collection: (name) => {
+      assert.equal(name, "customers");
+      return {
+        doc: (id) => ({ id, get: async () => missingSnap }),
+        where: (field, op, val) => {
+          assert.equal(field, "phone");
+          assert.equal(op, "==");
+          assert.equal(val, "0912345678");
+          return {
+            limit: () => ({
+              get: async () => ({ empty: false, docs: [autoSnap] }),
+            }),
+          };
+        },
+      };
+    },
+  };
+
+  const res1 = await resolveCustomerDocRef(fakeDb, "+84912345678");
+  assert.ok(res1);
+  assert.equal(res1.isLegacyAutoId, true);
+  assert.equal(res1.ref.id, autoRef.id);
+
+  const fakeTx = {
+    get: async (target) => {
+      if (target && !target.id) return { empty: false, docs: [autoSnap] };
+      return missingSnap;
+    },
+  };
+  const res2 = await resolveCustomerInTransaction(fakeDb, fakeTx, "0912345678");
+  assert.ok(res2);
+  assert.equal(res2.isLegacyAutoId, true);
+  assert.equal(res2.snap.data().points, 5000);
 });

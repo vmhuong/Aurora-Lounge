@@ -9,6 +9,7 @@ import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { safeEqualString } from "@/lib/otp-crypto";
 import { getAndVerifyStaffSecret } from "@/lib/staff-secret";
 import { normalizePosTableCode, verifyTableQrToken } from "@/lib/table-secrets";
+import { resolveCustomerDocRef } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -130,8 +131,9 @@ export async function POST(req: Request) {
       let freshPoints = isStaff ? 0 : Math.max(0, Number(ac.points ?? ac.points_balance ?? 0));
       let freshTierLabel = String(ac.role_label || ac.tierLabel || "");
       if (!isStaff && ac.phone) {
-        const cSnap = await db.collection("customers").doc(normalizePhone(String(ac.phone))).get();
-        if (cSnap.exists) {
+        const resolvedCust = await resolveCustomerDocRef(db, String(ac.phone));
+        const cSnap = resolvedCust?.snap || null;
+        if (cSnap && cSnap.exists) {
           const cd = cSnap.data() || {};
           freshPoints = Math.max(0, Number(cd.points ?? cd.points_balance ?? 0));
           freshTierLabel = getTierAndRate(Math.max(0, Number(cd.total_spend ?? cd.totalSpend ?? 0))).label;

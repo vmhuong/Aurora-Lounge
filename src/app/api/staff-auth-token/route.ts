@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminServices } from "@/lib/firebase-admin";
-import { getClientIp, getRateLimiter } from "@/lib/redis";
+import { getClientIp, getRateLimiter, getRedis } from "@/lib/redis";
 import { getAndVerifyStaffSecret } from "@/lib/staff-secret";
 
 export const runtime = "nodejs";
@@ -145,13 +145,37 @@ export async function POST(req: Request) {
       );
     }
 
+    const redis = getRedis();
+    const failRedisKey = `aurora:staff_fail:${clientIp}:${inputId || "token"}`;
+    if (redis) {
+      const failCount = Number((await redis.get(failRedisKey).catch(() => 0)) || 0);
+      if (failCount >= 10) {
+        return NextResponse.json(
+          { error: "Bạn đã thử sai quá nhiều lần. Vui lòng đợi 15 phút rồi thử lại." },
+          { status: 429, headers: CORS_HEADERS }
+        );
+      }
+    }
+
     const recordFailure = async (acctKey?: string) => {
       recordFailedAttempt(rateKey);
-      if (acctKey) {
-        const failLimiter = getRateLimiter("staff-login-fail", 10, "15 m");
-        if (failLimiter) {
-          await failLimiter.limit(`${clientIp}:${acctKey}`).catch(() => {});
-        }
+      if (redis) {
+        try {
+          const c = await redis.incr(failRedisKey);
+          if (c === 1) await redis.expire(failRedisKey, 900);
+          if (acctKey && acctKey !== inputId) {
+            const acctKeyRedis = `aurora:staff_fail:${clientIp}:${acctKey}`;
+            const ac = await redis.incr(acctKeyRedis);
+            if (ac === 1) await redis.expire(acctKeyRedis, 900);
+          }
+        } catch {}
+      }
+    };
+
+    const clearFailure = async () => {
+      clearRateLimit(rateKey);
+      if (redis) {
+        await redis.del(failRedisKey).catch(() => {});
       }
     };
 
@@ -246,6 +270,7 @@ export async function POST(req: Request) {
 
       const { canonicalRole, claims } = buildRoleClaims(matchedRole, matchedPlatform, email, matchedName);
       const customToken = await adminAuth.createCustomToken(decoded.uid, claims);
+      await clearFailure();
 
       return NextResponse.json(
         {
@@ -307,7 +332,7 @@ export async function POST(req: Request) {
         { status: 401, headers: CORS_HEADERS }
       );
     }
-    clearRateLimit(rateKey);
+    await clearFailure();
 
     const staffId = matchedId;
     const s = matchedData;

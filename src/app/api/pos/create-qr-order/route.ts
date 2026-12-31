@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminServices } from "@/lib/firebase-admin";
 import { getClientIp, getRateLimiter } from "@/lib/redis";
 import { normalizePosTableCode, verifyTableQrToken } from "@/lib/table-secrets";
+import { validateAndComputeOptionExtraFromDish } from "@/lib/qr-order-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,164 +47,9 @@ function getSafeMillis(val: unknown): number {
   return 0;
 }
 
-function normTextKey(val: unknown): string {
-  return String(val || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
-
 function isDishCurrentlyLocked(dbDish: Record<string, unknown>, nowMs: number): boolean {
   const lockedMs = getSafeMillis(dbDish.locked_until || dbDish.lockedUntil);
   return dbDish.is_available === false || dbDish.isLocked === true || lockedMs > nowMs;
-}
-
-function validateAndComputeOptionExtraFromDish(
-  dish: Record<string, unknown>,
-  rawSelectedOptions: unknown,
-  rawComboSelection: unknown
-):
-  | {
-      ok: true;
-      optionsPrice: number;
-      safeSelectedOptions: Array<Record<string, unknown>>;
-      safeComboSelection: Array<Record<string, unknown>>;
-      serverOptionsSummary: string;
-      serverOptionsSummaryEn: string;
-      serverComboSummary: string;
-    }
-  | { ok: false; status: number; error: string } {
-  let optionsPrice = 0;
-  const safeSelectedOptions: Array<Record<string, unknown>> = [];
-  const safeComboSelection: Array<Record<string, unknown>> = [];
-
-  // Map authoritative option prices & canonical labels from dish.options / option_groups
-  const optionMap = new Map<string, { label: string; label_en: string; group: string; price: number }>();
-  const registerOpt = (groupName: string, entry: Record<string, unknown>) => {
-    const rawLabel = String(entry?.label || entry?.name || "").trim();
-    const key = normTextKey(rawLabel);
-    if (!key) return;
-    optionMap.set(key, {
-      label: rawLabel.slice(0, 120),
-      label_en: String(entry?.label_en || entry?.name_en || rawLabel).slice(0, 120),
-      group: groupName.slice(0, 80),
-      price: Math.max(0, Number(entry?.price ?? entry?.extra_price ?? 0) || 0),
-    });
-  };
-  if (Array.isArray(dish.options)) {
-    for (const entry of dish.options as Array<Record<string, unknown>>) {
-      if (!entry) continue;
-      const gName = String(entry.name || entry.group || "");
-      if (Array.isArray(entry.values)) {
-        for (const v of entry.values as Array<Record<string, unknown>>) registerOpt(gName, v);
-      } else if (Array.isArray(entry.items)) {
-        for (const v of entry.items as Array<Record<string, unknown>>) registerOpt(gName, v);
-      } else {
-        registerOpt(gName, entry);
-      }
-    }
-  }
-  if (Array.isArray(dish.option_groups)) {
-    for (const g of dish.option_groups as Array<Record<string, unknown>>) {
-      if (!Array.isArray(g?.values)) continue;
-      const gName = String(g.name || "");
-      for (const v of g.values as Array<Record<string, unknown>>) registerOpt(gName, v);
-    }
-  }
-
-  // Map authoritative combo child items by dish_id AND normalized name
-  const comboById = new Map<string, { dish_id: string; name: string; group: string; extra: number }>();
-  const comboByName = new Map<string, { dish_id: string; name: string; group: string; extra: number }>();
-  if (Array.isArray(dish.combo_groups)) {
-    for (const g of dish.combo_groups as Array<Record<string, unknown>>) {
-      if (!Array.isArray(g?.items)) continue;
-      const gTitle = String(g.group_title || g.name || "").slice(0, 80);
-      for (const ci of g.items as Array<Record<string, unknown>>) {
-        const name = String(ci?.name || ci?.label || ci?.dish_name || "").trim();
-        const cid = String(ci?.dish_id || ci?.id || "").trim();
-        const extra = Math.max(0, Number(ci?.extra ?? ci?.extra_price ?? ci?.surcharge ?? ci?.price_delta ?? 0) || 0);
-        const rec = { dish_id: cid.slice(0, 80), name: name.slice(0, 120), group: gTitle, extra };
-        if (cid) comboById.set(cid, rec);
-        if (name) comboByName.set(normTextKey(name), rec);
-      }
-    }
-  }
-
-  if (Array.isArray(rawSelectedOptions)) {
-    for (const opt of rawSelectedOptions.slice(0, 30)) {
-      if (!opt || typeof opt !== "object") continue;
-      const o = opt as Record<string, unknown>;
-      const rawLabel = String(o.label || o.name || o.item_name || "").trim();
-      if (!rawLabel) continue;
-      const key = normTextKey(rawLabel);
-      const matched = optionMap.get(key);
-      if (!matched) {
-        return {
-          ok: false,
-          status: 400,
-          error: `Tùy chọn "${rawLabel}" không hợp lệ cho món "${String(dish.name || "")}".`,
-        };
-      }
-      optionsPrice += matched.price;
-      safeSelectedOptions.push({
-        group: matched.group || String(o.group || o.group_name || "").slice(0, 80),
-        label: matched.label,
-        label_en: matched.label_en,
-        price: matched.price,
-      });
-    }
-  }
-
-  if (Array.isArray(rawComboSelection)) {
-    for (const cs of rawComboSelection.slice(0, 30)) {
-      if (!cs || typeof cs !== "object") continue;
-      const c = cs as Record<string, unknown>;
-      const rawId = String(c.dish_id || c.id || "").trim();
-      const rawName = String(c.name || c.dish_name || c.label || "").trim();
-      const matched =
-        (rawId && comboById.get(rawId)) ||
-        (rawName && comboByName.get(normTextKey(rawName))) ||
-        null;
-      if (!matched) {
-        return {
-          ok: false,
-          status: 400,
-          error: `Món thành phần "${rawName || rawId}" không thuộc combo "${String(dish.name || "")}".`,
-        };
-      }
-      optionsPrice += matched.extra;
-      safeComboSelection.push({
-        group: matched.group,
-        dish_id: matched.dish_id,
-        name: matched.name,
-        extra_price: matched.extra,
-      });
-    }
-  }
-
-  // Server-generated summaries ONLY (never trust client summary strings sent to KDS!)
-  const optSummary = safeSelectedOptions
-    .map((o) => (Number(o.price) > 0 ? `${o.label} (+${Number(o.price).toLocaleString("vi-VN")}đ)` : String(o.label)))
-    .join(", ")
-    .slice(0, 300);
-  const optSummaryEn = safeSelectedOptions
-    .map((o) => (Number(o.price) > 0 ? `${o.label_en} (+${Number(o.price).toLocaleString("vi-VN")}đ)` : String(o.label_en)))
-    .join(", ")
-    .slice(0, 300);
-  const comboSummary = safeComboSelection
-    .map((c) => (Number(c.extra_price) > 0 ? `${c.name} (+${Number(c.extra_price).toLocaleString("vi-VN")}đ)` : String(c.name)))
-    .join("\n")
-    .slice(0, 400);
-
-  return {
-    ok: true,
-    optionsPrice,
-    safeSelectedOptions,
-    safeComboSelection,
-    serverOptionsSummary: optSummary,
-    serverOptionsSummaryEn: optSummaryEn,
-    serverComboSummary: comboSummary,
-  };
 }
 
 export async function OPTIONS(req: Request) {
@@ -345,7 +191,8 @@ export async function POST(req: Request) {
       const optRes = validateAndComputeOptionExtraFromDish(
         dbDish,
         item.selected_options,
-        item.combo_selection
+        item.combo_selection,
+        dishMap
       );
       if (!optRes.ok) {
         return NextResponse.json({ error: optRes.error }, { status: optRes.status, headers });

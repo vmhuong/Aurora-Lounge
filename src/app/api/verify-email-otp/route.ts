@@ -5,6 +5,7 @@ import { normalizePhone } from "@/lib/format";
 import { getClientIp, getRateLimiter, getRedis } from "@/lib/redis";
 import { hashOtpCode, safeEqualString } from "@/lib/otp-crypto";
 import { findActiveStaffByPhone } from "@/lib/staff-privilege";
+import { resolveCustomerInTransaction } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -214,18 +215,18 @@ export async function POST(req: Request) {
         throw new HttpError(409, "Số điện thoại này đã được liên kết với một tài khoản khác.");
       }
 
-      const oldCustRef =
-        isChange && existingPhone && existingPhone !== phone
-          ? db.collection("customers").doc(existingPhone)
-          : null;
       const oldLockRef =
         isChange && existingPhone && existingPhone !== phone
           ? db.collection("phone_locks").doc(existingPhone)
           : null;
-      const [oldCustSnap, oldLockSnap] = await Promise.all([
-        oldCustRef ? tx.get(oldCustRef) : Promise.resolve(null),
+      const [oldResolved, oldLockSnap] = await Promise.all([
+        isChange && existingPhone && existingPhone !== phone
+          ? resolveCustomerInTransaction(db, tx, existingPhone)
+          : Promise.resolve(null),
         oldLockRef ? tx.get(oldLockRef) : Promise.resolve(null),
       ]);
+      const oldCustRef = oldResolved ? oldResolved.ref : null;
+      const oldCustSnap = oldResolved ? oldResolved.snap : null;
 
       const activeCustSnap = custSnap.exists ? custSnap : legacyFresh && legacyFresh.exists ? legacyFresh : null;
       const oldData = oldCustSnap && oldCustSnap.exists ? oldCustSnap.data() || {} : null;

@@ -4,6 +4,7 @@ import { getAdminServices } from "@/lib/firebase-admin";
 import { normalizePhone } from "@/lib/format";
 import { validateAndApplyStockDelta } from "@/lib/merch-stock";
 import { safeEqualString } from "@/lib/otp-crypto";
+import { resolveCustomerInTransaction } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -92,11 +93,12 @@ async function runExpirePendingOrders() {
         const linkedPhone = userSnap?.exists
           ? normalizePhone(userSnap.data()?.linked_phone as string | undefined)
           : "";
-        const customerRef =
+        const resolvedCust =
           shouldRefundPoints && linkedPhone.length >= 9
-            ? db.collection("customers").doc(linkedPhone)
+            ? await resolveCustomerInTransaction(db, tx, linkedPhone)
             : null;
-        const customerSnap = customerRef ? await tx.get(customerRef) : null;
+        const customerRef = resolvedCust ? resolvedCust.ref : null;
+        const customerSnap = resolvedCust ? resolvedCust.snap : null;
 
         // Read all product docs BEFORE any writes inside the transaction
         const shouldRefundStock = Boolean(freshOrder.stock_reserved && !freshOrder.stock_refunded);

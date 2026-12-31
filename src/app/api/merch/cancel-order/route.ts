@@ -7,6 +7,7 @@ import { escapeHtml, sendAuroraMail, wrapAuroraEmailHtml } from "@/lib/mailer";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 import { validateAndApplyStockDelta } from "@/lib/merch-stock";
 import { getTierAndRate } from "@/lib/merch-loyalty";
+import { resolveCustomerInTransaction } from "@/lib/customer-lookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -181,11 +182,12 @@ export async function POST(req: Request) {
         : !order.uid
         ? normalizePhone(order.customer_phone as string | undefined)
         : "";
-      const customerRef =
+      const resolvedCust =
         (shouldRefundPoints || shouldClawback) && linkedPhone.length >= 9
-          ? db.collection("customers").doc(linkedPhone)
+          ? await resolveCustomerInTransaction(db, tx, linkedPhone)
           : null;
-      const customerSnap = customerRef ? await tx.get(customerRef) : null;
+      const customerRef = resolvedCust ? resolvedCust.ref : null;
+      const customerSnap = resolvedCust ? resolvedCust.snap : null;
 
       // 3. Execute all writes atomically
       if (shouldRefundStock) {
