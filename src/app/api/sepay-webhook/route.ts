@@ -58,6 +58,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
+    // Fast path: ignore non-MER transfers (e.g., POS table payments / test pings) before initializing Firestore Admin SDK
+    const orderCode = extractMerchCode(content);
+    if (!orderCode) {
+      return NextResponse.json({
+        ok: true,
+        matched: false,
+        note: "Not a MER order memo; handled by POS table matching.",
+      });
+    }
+
     const { adminDb } = await getAdminServices();
     lockDb = adminDb;
 
@@ -96,15 +106,6 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, duplicate: true, ref: rawRef });
       }
       acquiredTxLock = true;
-    }
-
-    const orderCode = extractMerchCode(content);
-    if (!orderCode) {
-      return NextResponse.json({
-        ok: true,
-        matched: false,
-        note: "Not a MER order memo; handled by POS table matching.",
-      });
     }
 
     // Look up ALL orders with this orderCode so we detect both pending, underpaid, and late payments
